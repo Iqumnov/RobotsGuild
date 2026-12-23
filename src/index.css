@@ -175,6 +175,104 @@ body::-webkit-scrollbar {
   border-color: rgba(15, 138, 68, 0.28);
 }
 
+/* Tactile 3D emerald stamp / keycap button (zero WebGL bloat, crisp Retina text) */
+.rg-stamp-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  height: 46px;
+  padding: 0 2.4rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-bottom-color: rgba(6, 78, 38, 0.55);
+  background: linear-gradient(180deg, #18a956 0%, #0f8a44 56%, #0b7539 100%);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.92rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-shadow: 0 -1px 0 rgba(6, 78, 38, 0.48);
+  white-space: nowrap;
+  cursor: pointer;
+  transform: perspective(600px) translateY(0) rotateX(0deg);
+  transform-origin: center bottom;
+  box-shadow:
+    0 5px 0 #064e26,
+    0 6px 0 rgba(19, 22, 40, 0.16),
+    0 14px 26px -6px rgba(10, 110, 53, 0.44),
+    0 2px 4px rgba(19, 22, 40, 0.14),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -2px 4px rgba(6, 78, 38, 0.35);
+  transition:
+    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.18s ease,
+    background 0.2s ease;
+  will-change: transform, box-shadow;
+}
+
+.rg-stamp-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    130px circle at var(--mx, 50%) var(--my, 20%),
+    rgba(255, 255, 255, 0.3),
+    rgba(255, 255, 255, 0.06) 40%,
+    transparent 68%
+  );
+  opacity: 0.65;
+  transition: opacity 0.18s ease;
+}
+
+.rg-stamp-btn > * {
+  position: relative;
+  z-index: 1;
+}
+
+.rg-stamp-btn:not(:disabled):hover {
+  transform: perspective(600px) translateY(-1.5px) rotateX(5deg);
+  box-shadow:
+    0 6.5px 0 #064e26,
+    0 7.5px 0 rgba(19, 22, 40, 0.16),
+    0 18px 30px -6px rgba(10, 110, 53, 0.48),
+    0 4px 8px rgba(19, 22, 40, 0.15),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -2px 4px rgba(6, 78, 38, 0.32);
+  filter: brightness(1.03);
+}
+
+.rg-stamp-btn:not(:disabled):hover::before {
+  opacity: 0.95;
+}
+
+.rg-stamp-btn:not(:disabled):active {
+  transform: perspective(600px) translateY(4px) rotateX(1deg);
+  box-shadow:
+    0 1px 0 #064e26,
+    0 2px 0 rgba(19, 22, 40, 0.14),
+    0 5px 10px -2px rgba(10, 110, 53, 0.36),
+    inset 0 2px 4px rgba(6, 78, 38, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition-duration: 0.055s;
+}
+
+.rg-stamp-btn:disabled {
+  cursor: not-allowed;
+  background: linear-gradient(180deg, #1b9952 0%, #0f8a44 100%);
+  transform: perspective(600px) translateY(2.5px);
+  box-shadow:
+    0 2.5px 0 #064e26,
+    0 3.5px 0 rgba(19, 22, 40, 0.12),
+    0 8px 16px -4px rgba(10, 110, 53, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  filter: saturate(0.82);
+}
+
 #btn-logo-toggle:hover {
   filter: drop-shadow(0 0 12px rgba(15, 138, 68, 0.22));
 }
@@ -222,7 +320,9 @@ body::-webkit-scrollbar {
     animation: none;
   }
   .pq-scale-btn:not(:disabled):hover,
-  .pq-scale-btn:not(:disabled):active {
+  .pq-scale-btn:not(:disabled):active,
+  .rg-stamp-btn:not(:disabled):hover,
+  .rg-stamp-btn:not(:disabled):active {
     transform: none;
   }
 }

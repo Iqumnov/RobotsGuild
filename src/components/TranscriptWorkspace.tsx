@@ -83,6 +83,20 @@ export function TranscriptWorkspace({
     }
   };
 
+  const handleStampPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty("--mx", `${x.toFixed(1)}%`);
+    e.currentTarget.style.setProperty("--my", `${y.toFixed(1)}%`);
+  };
+
+  const handleStampPointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.setProperty("--mx", "50%");
+    e.currentTarget.style.setProperty("--my", "20%");
+  };
+
   const pillLabel = validationError
     ? validationError
     : isOverLimit
@@ -258,32 +272,13 @@ export function TranscriptWorkspace({
         <button
           id="btn-summarize"
           type="button"
-          className="pq-scale-btn pq-font-brand"
+          className="rg-stamp-btn pq-font-brand"
           onClick={onSubmit}
+          onPointerMove={handleStampPointerMove}
+          onPointerLeave={handleStampPointerLeave}
           disabled={isLoading}
           aria-busy={isLoading}
           title="Разобрать (Ctrl/Cmd + Enter)"
-          style={{
-            background: isLoading
-              ? "rgba(15, 138, 68, 0.55)"
-              : "linear-gradient(135deg, #0f8a44 0%, #0a6e35 100%)",
-            color: "#FFFFFF",
-            border: "none",
-            height: "46px",
-            padding: "0 2.35rem",
-            cursor: isLoading ? "not-allowed" : "pointer",
-            borderRadius: "8px",
-            fontWeight: 600,
-            fontSize: "0.92rem",
-            letterSpacing: "0.02em",
-            textTransform: "uppercase",
-            whiteSpace: "nowrap",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "0.55rem",
-            boxShadow: isLoading ? "none" : "0 10px 24px -10px rgba(15, 138, 68, 0.5)",
-          }}
         >
           {isLoading && (
             <svg
@@ -341,7 +336,7 @@ export function TranscriptWorkspace({
           justifyContent: "center",
           flexWrap: "wrap",
           gap: "0.45rem",
-          marginTop: "0.95rem",
+          marginTop: "1.2rem",
           width: "100%",
         }}
       >

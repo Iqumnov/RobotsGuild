@@ -36,6 +36,14 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
   const resetTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    setCopyState("idle");
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  }, [brief]);
+
+  useEffect(() => {
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);

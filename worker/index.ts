@@ -5,6 +5,11 @@ import {
   type SummarizeSuccessResponse,
 } from "../shared/schema";
 import {
+  PayloadTooLargeError,
+  normalizeClientIpForRateLimit,
+  readUtf8WithLimit,
+} from "./http";
+import {
   LlmError,
   normalizeProvider,
   normalizeThinkingLevel,
@@ -27,12 +32,6 @@ export type WorkerEnv = Omit<
 
 const MAX_BODY_BYTES = MAX_TRANSCRIPT_CHARS * 6 + 2_048;
 const fallbackRateLimiter = new MemoryRateLimiter();
-
-class PayloadTooLargeError extends Error {
-  constructor() {
-    super("PAYLOAD_TOO_LARGE");
-  }
-}
 
 const API_SECURITY_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
@@ -112,43 +111,15 @@ function isAllowedOrigin(request: Request, requestUrl: URL): boolean {
   return false;
 }
 
-async function readUtf8BodyWithLimit(
-  request: Request,
-  maxBytes: number,
-): Promise<string> {
-  if (!request.body) return "";
-
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const chunks: string[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new PayloadTooLargeError();
-      }
-      chunks.push(decoder.decode(value, { stream: true }));
-    }
-    chunks.push(decoder.decode());
-    return chunks.join("");
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 async function checkRateLimit(
   request: Request,
   env: WorkerEnv,
 ): Promise<{ allowed: boolean; retryAfterSec: number }> {
-  const clientKey =
+  const rawIp =
     request.headers.get("cf-connecting-ip") ??
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "local";
+  const clientKey = normalizeClientIpForRateLimit(rawIp);
 
   if (env.RATE_LIMITER) {
     const outcome = await env.RATE_LIMITER.limit({ key: `summarize:${clientKey}` });
@@ -230,7 +201,7 @@ async function handleSummarize(
 
   let bodyRaw: string;
   try {
-    bodyRaw = await readUtf8BodyWithLimit(request, MAX_BODY_BYTES);
+    bodyRaw = await readUtf8WithLimit(request.body, MAX_BODY_BYTES);
   } catch (err) {
     if (err instanceof PayloadTooLargeError) {
       return errorResponse(
@@ -307,6 +278,7 @@ async function handleSummarize(
         apiKey,
         baseUrl: env.LLM_BASE_URL,
         thinkingLevel,
+        signal: request.signal,
       },
       fetchImpl,
     );
@@ -360,7 +332,8 @@ async function handleSummarize(
         requestId,
         provider,
         model,
-        message: err instanceof Error ? err.message : String(err),
+        errorName: err instanceof Error ? err.name : "UnknownError",
+        message: (err instanceof Error ? err.message : String(err)).slice(0, 200),
       }),
     );
     return errorResponse(
