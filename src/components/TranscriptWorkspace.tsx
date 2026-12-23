@@ -8,6 +8,7 @@ import {
 } from "react";
 import { SAMPLE_TRANSCRIPTS, type SampleTranscriptId } from "@shared/samples";
 import { MAX_TRANSCRIPT_CHARS } from "@shared/schema";
+import { StampButton } from "./StampButton";
 
 interface TranscriptWorkspaceProps {
   transcript: string;
@@ -27,7 +28,7 @@ const SAMPLE_ICONS: Record<SampleTranscriptId, LucideIcon> = {
   "product-sync": Users,
 };
 
-const MAX_TEXTAREA_HEIGHT = 340;
+const MAX_TEXTAREA_HEIGHT = 380;
 const MIN_TEXTAREA_HEIGHT = 54;
 
 export function TranscriptWorkspace({
@@ -43,6 +44,7 @@ export function TranscriptWorkspace({
 }: TranscriptWorkspaceProps) {
   const mirrorRef = useRef<HTMLDivElement>(null);
   const [isScrollable, setIsScrollable] = useState(false);
+  const [isScrolledToBottom, setIsScrolledToBottom] = useState(false);
   const [isWrapped, setIsWrapped] = useState(false);
 
   const trimmedLength = transcript.trim().length;
@@ -64,7 +66,11 @@ export function TranscriptWorkspace({
       const measured = mirror.scrollHeight + 4;
       const targetHeight = Math.max(MIN_TEXTAREA_HEIGHT, Math.min(MAX_TEXTAREA_HEIGHT, measured));
       ta.style.height = `${targetHeight}px`;
-      setIsScrollable(measured > MAX_TEXTAREA_HEIGHT);
+      const scrollable = measured > MAX_TEXTAREA_HEIGHT;
+      setIsScrollable(scrollable);
+      setIsScrolledToBottom(
+        !scrollable || ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 4,
+      );
       setIsWrapped(transcript.length > 0 && measured > 70);
     };
 
@@ -81,20 +87,6 @@ export function TranscriptWorkspace({
       e.preventDefault();
       if (!isLoading) onSubmit();
     }
-  };
-
-  const handleStampPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    e.currentTarget.style.setProperty("--mx", `${x.toFixed(1)}%`);
-    e.currentTarget.style.setProperty("--my", `${y.toFixed(1)}%`);
-  };
-
-  const handleStampPointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.style.setProperty("--mx", "50%");
-    e.currentTarget.style.setProperty("--my", "20%");
   };
 
   const pillLabel = validationError
@@ -228,6 +220,10 @@ export function TranscriptWorkspace({
           readOnly={isLoading}
           value={transcript}
           onChange={(e) => onChange(e.target.value)}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            setIsScrolledToBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+          }}
           onKeyDown={handleKeyDown}
           placeholder="Вставьте расшифровку встречи..."
           className="pq-font-mono"
@@ -238,7 +234,15 @@ export function TranscriptWorkspace({
             background: "transparent",
             color: "#131628",
             border: "none",
-            padding: "0.8rem 0.5rem",
+            padding: isScrollable ? "0.8rem 0.5rem 2.2rem" : "0.8rem 0.5rem",
+            maskImage:
+              isScrollable && !isScrolledToBottom
+                ? "linear-gradient(to bottom, #000 0%, #000 calc(100% - 62px), transparent 100%)"
+                : "none",
+            WebkitMaskImage:
+              isScrollable && !isScrolledToBottom
+                ? "linear-gradient(to bottom, #000 0%, #000 calc(100% - 62px), transparent 100%)"
+                : "none",
             cursor: isLoading ? "not-allowed" : "text",
             fontSize: "clamp(16px, 2.2vw, 1.25rem)",
             fontWeight: 300,
@@ -269,15 +273,11 @@ export function TranscriptWorkspace({
         }}
       >
         <div aria-hidden="true" />
-        <button
+        <StampButton
           id="btn-summarize"
-          type="button"
-          className="rg-stamp-btn pq-font-brand"
           onClick={onSubmit}
-          onPointerMove={handleStampPointerMove}
-          onPointerLeave={handleStampPointerLeave}
           disabled={isLoading}
-          aria-busy={isLoading}
+          isLoading={isLoading}
           title="Разобрать (Ctrl/Cmd + Enter)"
         >
           {isLoading && (
@@ -295,7 +295,7 @@ export function TranscriptWorkspace({
             </svg>
           )}
           <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
-        </button>
+        </StampButton>
 
         <div style={{ display: "flex", justifyContent: "flex-start" }}>
           {transcript.length > 0 && !isLoading && (
@@ -336,7 +336,7 @@ export function TranscriptWorkspace({
           justifyContent: "center",
           flexWrap: "wrap",
           gap: "0.45rem",
-          marginTop: "1.2rem",
+          marginTop: "1.4rem",
           width: "100%",
         }}
       >

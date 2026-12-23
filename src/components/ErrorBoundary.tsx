@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { StampButton } from "./StampButton";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -66,13 +67,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           >
             Попробуйте перезагрузить страницу — данные расшифровок нигде не сохраняются.
           </p>
-          <button
-            type="button"
-            className="rg-stamp-btn pq-font-brand"
-            onClick={() => window.location.reload()}
-          >
+          <StampButton onClick={() => window.location.reload()}>
             Перезагрузить
-          </button>
+          </StampButton>
         </div>
       </div>
     );

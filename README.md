@@ -33,7 +33,7 @@
 - **Защита от prompt injection и раздувания ответа:** текст встречи оборачивается в `<transcript>...</transcript>` с экранированием закрывающих тегов и явным правилом считать содержимое недоверенными данными. Схема `zod` ограничивает размеры `summary`, `title`, `owner`, `deadline` и число задач (`<= 50`), а ответ провайдера читается потоково с лимитом `256 KB`.
 - **Защита от злоупотреблений:** проверка `Origin` и `Sec-Fetch-Site` на `POST /api/summarize` (`403` для чужих сайтов), строгий `Content-Type: application/json` (`415`), Cloudflare Workers **Rate Limiting binding** (`RATE_LIMITER`, `12 req / 60s` на IP с нормализацией IPv6 по `/64`), отмена upstream-запроса при отключении клиента (`request.signal`), учёт `Retry-After` при `503`.
 - **Потоковое ограничение тела запроса:** `readUtf8WithLimit` ([worker/http.ts](worker/http.ts)) считает реальные UTF-8 байты чанками и сразу отменяет стрим (`413` на входе / `502` на выходе), даже если `Content-Length` отсутствует или занижен.
-- **Надёжность UI и приватность:** React `ErrorBoundary`, `noindex, nofollow` + `public/robots.txt`, тактильная 3D-кнопка-«печатка» на чистом CSS (0 kB WebGL, `prefers-reduced-motion`), GitHub Actions CI (`.github/workflows/ci.yml`).
+- **Надёжность UI и приватность:** React `ErrorBoundary`, `noindex, nofollow` + `public/robots.txt`, многослойная 3D-кнопка-«печатка» ([StampButton.tsx](src/components/StampButton.tsx): фрезерованное алюминиевое основание, тёмный колодец, изогнутая изумрудная юбка, SVG micro-grain текстура, subsurface glow, Fresnel-блик и физический ход нажатия — `0 kB` WebGL, `prefers-reduced-motion`), GitHub Actions CI (`.github/workflows/ci.yml`).
 - **Таймауты на всём жизненном цикле ответа:** `AbortController` работает и во время получения заголовков, и во время чтения `response.json()` (`28 s` на сервере, `40 s` на клиенте).
 - **Заголовки безопасности:** CSP (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `COOP`/`CORP` — настроены и в `public/_headers` (для статики), и на всех `/api/*` ответах.
 - **Приватность логов:** включены Workers Logs и Traces (`observability.enabled = true`, `redact_query_string = true`, `traces.enabled = true`). В структурированные JSON-логи пишутся только технические метаданные (`requestId`, `provider`, `model`, `durationMs`, `inputChars`, `taskCount`, токены) — **текст расшифровки, IP и ключи не логируются**.
@@ -45,7 +45,7 @@
 
 - **`gemini-4-hydrogen`:** `5/5` ответов вернули `HTTP 503 high demand` на Free Tier.
 - **`gemini-helium` (`thinking_level: "low"`):** стабильно проходит тестовые и невидимые сценарии (включая русскую ловушку с датой релиза во вторник и английскую встречу с `owner TBD`) за `1.6–5.6 с` в обычной загрузке и расходует меньше выходных токенов.
-- **Рекомендация для продакшена:** на Free Tier лимит Google составляет `5 RPM`; для интенсивного ревью лучше привязать биллинг в AI Studio (включая бонусные кредиты Google AI Pro).
+- **Рекомендация для продакшена:** на Free Tier лимит Google составляет `5 RPM` и `20 RPD` (запросов в день) на `gemini-helium`; для демо/ревью лучше привязать биллинг в AI Studio (включая бонусные кредиты Google AI Pro).
 
 ## Локальный запуск
 
