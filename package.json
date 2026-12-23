@@ -1,0 +1,39 @@
+{
+  "name": "meeting-brief",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turn raw meeting transcripts into concise summaries and grounded action items — React + Cloudflare Workers + Gemini / DeepSeek / OpenAI / Anthropic",
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "pnpm build && wrangler dev --port 8787",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types",
+    "test": "vitest run",
+    "deploy": "pnpm build && wrangler deploy",
+    "check": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.8",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.0",
+    "tailwindcss": "^4.1.8",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.2",
+    "wrangler": "^4.20.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
+

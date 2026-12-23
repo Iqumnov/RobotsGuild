@@ -1,0 +1,9 @@
+# Local secrets for `wrangler dev` (never commit `.dev.vars`)
+# Supported providers: gemini | deepseek | openai | anthropic
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-helium
+LLM_THINKING_LEVEL=low
+LLM_API_KEY=your_api_key_here
+
+# Optional custom base URL (must be https://, or localhost/127.0.0.1 for local proxies)
+# LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta

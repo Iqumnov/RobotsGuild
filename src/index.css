@@ -1,0 +1,234 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --rg-ink: #131628;
+  --rg-muted: #5b5f73;
+  --rg-line: #e6e7ee;
+  --rg-paper: #ffffff;
+  --rg-band: #f5f6fa;
+  --rg-accent: #0f8a44;
+  --rg-accent-dark: #0a6e35;
+  --rg-accent-soft: rgba(15, 138, 68, 0.1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background-color: var(--rg-paper);
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--rg-ink);
+  font-family: "Poppins", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+/* Robots Guild palette adapted into PQCanary luminous rising backdrop */
+.pq-bg-light {
+  position: fixed;
+  top: -160px;
+  left: -40px;
+  right: -40px;
+  bottom: -160px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle 1250px at 50% calc(100% - 140px),
+      rgba(15, 138, 68, 0.34) 0%,
+      rgba(15, 138, 68, 0.16) 28%,
+      rgba(245, 246, 250, 0.65) 58%,
+      transparent 88%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #f5f6fa 100%);
+}
+
+::selection {
+  background: rgba(15, 138, 68, 0.2);
+  color: var(--rg-ink);
+}
+
+button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--rg-accent);
+  outline-offset: 2px;
+}
+
+#transcript-input:focus-visible {
+  outline: none;
+}
+
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+#transcript-input {
+  caret-color: var(--rg-accent);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(91, 95, 115, 0.35) transparent;
+}
+
+#transcript-input::-webkit-scrollbar {
+  width: 6px;
+}
+
+#transcript-input::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#transcript-input::-webkit-scrollbar-thumb {
+  background: rgba(91, 95, 115, 0.32);
+  border-radius: 9999px;
+}
+
+#transcript-input::placeholder {
+  color: rgba(91, 95, 115, 0.58);
+}
+
+.pq-font-mono {
+  font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SF Mono", Consolas, monospace;
+}
+
+.pq-font-brand {
+  font-family: "Poppins", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+
+/* Cloudy glass surface with cool Robots Guild tint */
+.pq-glass-card {
+  background-color: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(230, 231, 238, 0.92);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    0 20px 45px -18px rgba(19, 22, 40, 0.12);
+  border-radius: 24px;
+  transition:
+    background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pq-glass-pill {
+  background-color: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(230, 231, 238, 0.95);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    0 14px 32px -14px rgba(19, 22, 40, 0.12);
+  border-radius: 9999px;
+}
+
+.pq-scale-btn {
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    filter 0.2s ease;
+  will-change: transform, opacity;
+  transform-origin: center;
+}
+
+.pq-scale-btn:not(:disabled):hover {
+  transform: scale(1.03);
+}
+
+.pq-scale-btn:not(:disabled):active {
+  transform: scale(0.96);
+  transition: transform 0.08s ease-out;
+}
+
+.rg-sample-chip:not(:disabled):hover {
+  background-color: rgba(15, 138, 68, 0.08);
+  color: var(--rg-accent-dark);
+  border-color: rgba(15, 138, 68, 0.28);
+}
+
+#btn-logo-toggle:hover {
+  filter: drop-shadow(0 0 12px rgba(15, 138, 68, 0.22));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes pq-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pq-spinner {
+  animation: pq-spin 0.85s linear infinite;
+}
+
+@keyframes pq-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pq-fade-up {
+  animation: pq-fade-up 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pq-fade-up,
+  .pq-spinner {
+    animation: none;
+  }
+  .pq-scale-btn:not(:disabled):hover,
+  .pq-scale-btn:not(:disabled):active {
+    transform: none;
+  }
+}
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  #transcript-input {
+    font-size: 16px !important;
+  }
+}

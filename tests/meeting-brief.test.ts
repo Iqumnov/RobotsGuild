@@ -1,0 +1,436 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_TRANSCRIPT_CHARS,
+  formatBriefAsMarkdown,
+  parseAndNormalizeBrief,
+  validateTranscriptClient,
+} from "../shared/schema";
+import { handleApiRequest, type WorkerEnv } from "../worker/index";
+import { summarizeWithLlm } from "../worker/llm";
+
+function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    ASSETS: {
+      fetch: async () => new Response("asset", { status: 200 }),
+    } as unknown as Fetcher,
+    LLM_PROVIDER: "gemini",
+    LLM_MODEL: "gemini-helium",
+    LLM_THINKING_LEVEL: "low",
+    ...overrides,
+  };
+}
+
+function makeGeminiOkResponse(briefObj: Record<string, unknown>, status = "completed") {
+  return new Response(
+    JSON.stringify({
+      status,
+      steps: [
+        { type: "thought", content: [{ type: "text", text: "checking" }] },
+        {
+          type: "model_output",
+          content: [{ type: "text", text: JSON.stringify(briefObj) }],
+        },
+      ],
+      usage: {
+        total_input_tokens: 400,
+        total_output_tokens: 110,
+        total_thought_tokens: 0,
+      },
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+describe("validateTranscriptClient", () => {
+  it("rejects empty and whitespace-only strings", () => {
+    expect(validateTranscriptClient("").ok).toBe(false);
+    expect(validateTranscriptClient("   \n\t  ").ok).toBe(false);
+  });
+
+  it("rejects transcripts exceeding MAX_TRANSCRIPT_CHARS", () => {
+    const res = validateTranscriptClient("а".repeat(MAX_TRANSCRIPT_CHARS + 1));
+    expect(res.ok).toBe(false);
+  });
+
+  it("trims and accepts valid transcript text", () => {
+    const res = validateTranscriptClient("  Аня подготовит макет.  ");
+    expect(res).toEqual({ ok: true, value: "Аня подготовит макет." });
+  });
+});
+
+describe("parseAndNormalizeBrief", () => {
+  it("keeps release date out of task deadlines and normalizes placeholder strings", () => {
+    const raw = JSON.stringify({
+      summary: "  Команда   договорилась выпустить первую версию в пятницу.  ",
+      tasks: [
+        { title: "Подготовить   макет", owner: "Аня", deadline: "не указан" },
+        { title: "Проверить форму", owner: "Борис", deadline: "" },
+        { title: "Оптимизировать скорость", owner: "—", deadline: "TBD" },
+        { title: "Проверить логи", owner: "не задано", deadline: "–" },
+      ],
+    });
+    const brief = parseAndNormalizeBrief(raw);
+    expect(brief.summary).toBe("Команда договорилась выпустить первую версию в пятницу.");
+    expect(brief.tasks).toEqual([
+      { title: "Подготовить макет", owner: "Аня", deadline: null },
+      { title: "Проверить форму", owner: "Борис", deadline: null },
+      { title: "Оптимизировать скорость", owner: null, deadline: null },
+      { title: "Проверить логи", owner: null, deadline: null },
+    ]);
+  });
+
+  it("extracts JSON wrapped in markdown code fences", () => {
+    const raw = '```json\n{"summary":"Встреча прошла без задач.","tasks":[]}\n```';
+    const brief = parseAndNormalizeBrief(raw);
+    expect(brief).toEqual({ summary: "Встреча прошла без задач.", tasks: [] });
+  });
+
+  it("rejects malformed or incomplete model payloads", () => {
+    expect(() => parseAndNormalizeBrief("not json")).toThrow();
+    expect(() => parseAndNormalizeBrief(JSON.stringify({ tasks: [] }))).toThrow();
+  });
+});
+
+describe("formatBriefAsMarkdown", () => {
+  it("formats empty tasks explicitly", () => {
+    const md = formatBriefAsMarkdown({
+      summary: "Итоги месяца подведены.",
+      tasks: [],
+    });
+    expect(md).toContain("На этой встрече конкретные задачи не обсуждались.");
+  });
+
+  it("includes owner and deadline only when present", () => {
+    const md = formatBriefAsMarkdown({
+      summary: "Релиз в пятницу.",
+      tasks: [
+        { title: "Подготовить макет", owner: "Аня", deadline: null },
+        { title: "Собрать отчёт", owner: "Игорь", deadline: "до среды" },
+        { title: "Проверить вёрстку", owner: null, deadline: "завтра" },
+      ],
+    });
+    const lines = md.split("\n");
+    expect(lines).toContain("- **Аня** — Подготовить макет");
+    expect(lines).toContain("- **Игорь** — Собрать отчёт *(срок: до среды)*");
+    expect(lines).toContain("- Проверить вёрстку *(срок: завтра)*");
+  });
+});
+
+describe("handleApiRequest", () => {
+  it("returns health with security headers and without exposing API key", async () => {
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/health"),
+      makeMockEnv({ LLM_API_KEY: "secret-should-not-leak" }),
+    );
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+    expect(body).toEqual({
+      ok: true,
+      configured: true,
+      provider: "gemini",
+      model: "gemini-helium",
+      thinkingLevel: "low",
+    });
+  });
+
+  it("supports HEAD and rejects POST on /api/health", async () => {
+    const headRes = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/health", { method: "HEAD" }),
+      makeMockEnv(),
+    );
+    expect(headRes.status).toBe(200);
+
+    const postRes = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/health", { method: "POST" }),
+      makeMockEnv(),
+    );
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get("allow")).toBe("GET, HEAD");
+  });
+
+  it("rejects foreign Origin and cross-site Sec-Fetch-Site with 403", async () => {
+    const foreign = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://evil.example",
+        },
+        body: JSON.stringify({ transcript: "test" }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key" }),
+    );
+    expect(foreign.status).toBe(403);
+    const foreignBody = (await foreign.json()) as { error: { code: string } };
+    expect(foreignBody.error.code).toBe("FORBIDDEN_ORIGIN");
+
+    const crossSite = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "cross-site",
+        },
+        body: JSON.stringify({ transcript: "test" }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key" }),
+    );
+    expect(crossSite.status).toBe(403);
+  });
+
+  it("rejects non-JSON Content-Type with 415", async () => {
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "plain text",
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key" }),
+    );
+    expect(res.status).toBe(415);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  it("streams and rejects oversized UTF-8 bodies even without Content-Length", async () => {
+    const oversizedChunk = new TextEncoder().encode("я".repeat(90_000)); // 180,000 bytes > 152,048 max
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(oversizedChunk);
+        controller.close();
+      },
+    });
+    const req = new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+
+    const res = await handleApiRequest(req, makeMockEnv({ LLM_API_KEY: "test-key" }));
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("enforces RATE_LIMITER binding with 429 and retry-after", async () => {
+    const mockLimiter = {
+      limit: async () => ({ success: false }),
+    } as unknown as RateLimit;
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://meeting-brief.iqumnov.com",
+        },
+        body: JSON.stringify({ transcript: "Аня подготовит макет." }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key", RATE_LIMITER: mockLimiter }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+  });
+
+  it("rejects blank transcript with 400", async () => {
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ transcript: "   \n  " }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key" }),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { ok: boolean; error: { code: string } };
+    expect(body.ok).toBe(false);
+    expect(body.error.code).toBe("INVALID_INPUT");
+  });
+
+  it("returns 503 when LLM_API_KEY is missing", async () => {
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ transcript: "Аня подготовит макет." }),
+      }),
+      makeMockEnv({ LLM_API_KEY: undefined }),
+    );
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error: { code: string; retryable: boolean } };
+    expect(body.error.code).toBe("MISSING_API_KEY");
+    expect(body.error.retryable).toBe(true);
+  });
+
+  it("handles Gemini Interactions API end-to-end with store: false and same-origin", async () => {
+    const mockFetch: typeof fetch = async (url, init) => {
+      expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+      expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("gem-test-key");
+      const sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(sent.model).toBe("gemini-helium");
+      expect(sent.store).toBe(false);
+      expect(sent.generation_config).toEqual({ thinking_level: "low", max_output_tokens: 1500 });
+      expect((sent.response_format as Record<string, unknown>).mime_type).toBe("application/json");
+      return makeGeminiOkResponse({
+        summary: "Команда договорилась выпустить первую версию в пятницу.",
+        tasks: [
+          { title: "Подготовить макет", owner: "Аня", deadline: null },
+          { title: "Проверить форму", owner: "Борис", deadline: null },
+        ],
+      });
+    };
+
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://meeting-brief.iqumnov.com",
+          "sec-fetch-site": "same-origin",
+        },
+        body: JSON.stringify({
+          transcript:
+            "Договорились выпустить первую версию в пятницу. Аня подготовит макет, Борис проверит форму.",
+        }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "gem-test-key" }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: true;
+      data: { summary: string; tasks: Array<{ title: string; owner: string | null; deadline: string | null }> };
+      meta: { provider: string; model: string; durationMs: number };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.meta.provider).toBe("gemini");
+    expect(body.meta.model).toBe("gemini-helium");
+    expect(body.data.tasks).toHaveLength(2);
+    expect(body.data.tasks[0]?.deadline).toBeNull();
+    expect(body.data.tasks[1]?.deadline).toBeNull();
+  });
+
+  it("rejects non-completed Gemini interaction status", async () => {
+    const mockFetch: typeof fetch = async () =>
+      makeGeminiOkResponse({ summary: "Part", tasks: [] }, "incomplete");
+
+    await expect(
+      summarizeWithLlm(
+        "Тестовый текст встречи.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-key" },
+        mockFetch,
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_MODEL_OUTPUT",
+      retryable: true,
+    });
+  });
+
+  it("rejects insecure non-loopback HTTP LLM_BASE_URL", async () => {
+    await expect(
+      summarizeWithLlm("Тестовый текст.", {
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        apiKey: "sk-test",
+        baseUrl: "http://example.com/v1",
+      }),
+    ).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+      retryable: false,
+    });
+  });
+
+  it("maps upstream 500, 429, 401, and timeout errors properly", async () => {
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "openai", model: "gpt-4.1-mini", apiKey: "sk-test" },
+        async () => new Response("oops", { status: 500 }),
+      ),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: true });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-test" },
+        async () => new Response("quota", { status: 429 }),
+      ),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED", retryable: true });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "bad-key" },
+        async () => new Response("denied", { status: 401 }),
+      ),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: false });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-test" },
+        async () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          throw err;
+        },
+      ),
+    ).rejects.toMatchObject({ code: "PROVIDER_TIMEOUT", retryable: true });
+  });
+
+  it("retries once on transient 503 and succeeds", async () => {
+    let calls = 0;
+    const mockFetch: typeof fetch = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response("high demand", { status: 503 });
+      }
+      return makeGeminiOkResponse({
+        summary: "Повторная попытка успешна.",
+        tasks: [],
+      });
+    };
+
+    const { brief } = await summarizeWithLlm(
+      "Тест повторной попытки.",
+      { provider: "gemini", model: "gemini-helium", apiKey: "gem-test" },
+      mockFetch,
+    );
+    expect(calls).toBe(2);
+    expect(brief).toEqual({ summary: "Повторная попытка успешна.", tasks: [] });
+  });
+
+  it("supports Anthropic Messages API format", async () => {
+    const mockFetch: typeof fetch = async (url, init) => {
+      expect(String(url)).toContain("/messages");
+      expect((init?.headers as Record<string, string>)["x-api-key"]).toBe("ant-key");
+      return new Response(
+        JSON.stringify({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                summary: "Задач не обсуждали.",
+                tasks: [],
+              }),
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const { brief } = await summarizeWithLlm(
+      "Просто поболтали про итоги недели.",
+      { provider: "anthropic", model: "claude-haiku-4-5-20251001", apiKey: "ant-key" },
+      mockFetch,
+    );
+    expect(brief).toEqual({ summary: "Задач не обсуждали.", tasks: [] });
+  });
+});
