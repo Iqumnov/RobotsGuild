@@ -56,12 +56,19 @@ export function TranscriptWorkspace({
     const mirror = mirrorRef.current;
     if (!ta || !mirror) return;
 
+    let cancelled = false;
+
     const syncHeight = () => {
+      if (cancelled) return;
       const width = ta.clientWidth;
       if (width > 0) {
         mirror.style.width = `${width}px`;
       }
-      mirror.textContent = transcript || " ";
+      mirror.textContent = transcript
+        ? transcript.endsWith("\n")
+          ? `${transcript} `
+          : transcript
+        : " ";
       const measured = mirror.scrollHeight + 4;
       const targetHeight = Math.max(MIN_TEXTAREA_HEIGHT, Math.min(MAX_TEXTAREA_HEIGHT, measured));
       ta.style.height = `${targetHeight}px`;
@@ -75,10 +82,21 @@ export function TranscriptWorkspace({
 
     syncHeight();
 
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(syncHeight);
+    }
+
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        cancelled = true;
+      };
+    }
     const observer = new ResizeObserver(syncHeight);
     observer.observe(ta);
-    return () => observer.disconnect();
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
   }, [transcript, textareaRef]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

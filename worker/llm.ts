@@ -7,7 +7,11 @@ import {
   type SummarizeErrorResponse,
   type SummarizeProvider,
 } from "../shared/schema";
-import { PayloadTooLargeError, readUtf8WithLimit } from "./http";
+import {
+  PayloadTooLargeError,
+  parseContentLengthHeader,
+  readUtf8WithLimit,
+} from "./http";
 
 export type LlmProvider = SummarizeProvider;
 export type GeminiThinkingLevel = "minimal" | "low" | "medium" | "high";
@@ -88,8 +92,28 @@ function shouldSkipRetryForRetryAfter(header: string | null): boolean {
   return false;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function combineAbortSignals(
@@ -215,14 +239,14 @@ async function fetchJsonWithTimeout<T>(
           clearTimeout(timer);
           cleanup();
           const jitterMs = Math.floor(Math.random() * TRANSIENT_RETRY_JITTER_MS);
-          await sleep(TRANSIENT_RETRY_BASE_MS + jitterMs);
+          await sleep(TRANSIENT_RETRY_BASE_MS + jitterMs, clientSignal);
           continue;
         }
         throw mapHttpError(provider, response.status);
       }
 
-      const contentLength = Number(response.headers.get("content-length") ?? "");
-      if (Number.isFinite(contentLength) && contentLength > MAX_UPSTREAM_RESPONSE_BYTES) {
+      const contentLength = parseContentLengthHeader(response.headers.get("content-length"));
+      if (contentLength !== null && contentLength > MAX_UPSTREAM_RESPONSE_BYTES) {
         await response.body?.cancel().catch(() => undefined);
         throw new LlmError(
           "INVALID_MODEL_OUTPUT",
@@ -240,6 +264,14 @@ async function fetchJsonWithTimeout<T>(
           throw new LlmError(
             "INVALID_MODEL_OUTPUT",
             "Ответ языковой модели превысил допустимый размер. Попробуйте повторить запрос.",
+            502,
+            true,
+          );
+        }
+        if (err instanceof TypeError && !signal.aborted) {
+          throw new LlmError(
+            "PROVIDER_ERROR",
+            "Сервис языковой модели вернул некорректный ответ. Попробуйте повторить — ваш текст сохранён.",
             502,
             true,
           );
@@ -305,6 +337,11 @@ export function normalizeProvider(raw?: string): LlmProvider {
   ) {
     return lower;
   }
+  if (raw && raw.trim().length > 0) {
+    console.warn(
+      JSON.stringify({ event: "invalid_llm_provider", fallback: "gemini" }),
+    );
+  }
   return "gemini";
 }
 
@@ -317,6 +354,11 @@ export function normalizeThinkingLevel(raw?: string): GeminiThinkingLevel {
     lower === "high"
   ) {
     return lower;
+  }
+  if (raw && raw.trim().length > 0) {
+    console.warn(
+      JSON.stringify({ event: "invalid_thinking_level", fallback: "low" }),
+    );
   }
   return "low";
 }
@@ -354,38 +396,58 @@ function normalizeBaseUrl(provider: LlmProvider, raw?: string): string {
     );
   }
 
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new LlmError(
+      "PROVIDER_ERROR",
+      "LLM_BASE_URL не должен содержать логин, пароль, query-параметры или фрагмент.",
+      500,
+      false,
+    );
+  }
+
   return trimmed;
 }
 
 interface GeminiInteractionsResponse {
-  status?: string;
-  steps?: Array<{
-    type?: string;
-    content?: Array<{
-      type?: string;
-      text?: string;
-    }>;
-  }>;
-  usage?: {
-    total_input_tokens?: number;
-    total_output_tokens?: number;
-    total_thought_tokens?: number;
-  };
+  status?: unknown;
+  steps?: unknown;
+  usage?: unknown;
 }
 
 interface OpenAiCompatibleResponse {
-  choices?: Array<{
-    message?: {
-      content?: string | null;
-    };
-  }>;
+  choices?: unknown;
 }
 
 interface AnthropicResponse {
-  content?: Array<{
-    type?: string;
-    text?: string;
-  }>;
+  stop_reason?: unknown;
+  content?: unknown;
+}
+
+function invalidModelPayloadError(): LlmError {
+  return new LlmError(
+    "INVALID_MODEL_OUTPUT",
+    "Ответ языковой модели пришёл в некорректном формате. Попробуйте повторить запрос — ваш текст сохранён.",
+    502,
+    true,
+  );
+}
+
+function truncatedModelOutputError(): LlmError {
+  return new LlmError(
+    "INVALID_MODEL_OUTPUT",
+    "Ответ языковой модели не поместился в лимит длины. Попробуйте сократить расшифровку.",
+    502,
+    false,
+  );
+}
+
+function blockedModelOutputError(): LlmError {
+  return new LlmError(
+    "INVALID_MODEL_OUTPUT",
+    "Языковая модель отказалась обрабатывать этот текст. Проверьте содержание расшифровки.",
+    502,
+    false,
+  );
 }
 
 export async function summarizeWithLlm(
@@ -402,7 +464,7 @@ export async function summarizeWithLlm(
 
   if (config.provider === "gemini") {
     const thinkingLevel = normalizeThinkingLevel(config.thinkingLevel);
-    const payload = await fetchJsonWithTimeout<GeminiInteractionsResponse>(
+    const payload = await fetchJsonWithTimeout<unknown>(
       `${baseUrl}/interactions`,
       {
         method: "POST",
@@ -432,7 +494,11 @@ export async function summarizeWithLlm(
       config.signal,
     );
 
-    if (payload.status && payload.status !== "completed") {
+    if (!isRecord(payload)) {
+      throw invalidModelPayloadError();
+    }
+    const typed = payload as GeminiInteractionsResponse;
+    if (typeof typed.status === "string" && typed.status !== "completed") {
       throw new LlmError(
         "INVALID_MODEL_OUTPUT",
         "Модель не завершила разбор ответа. Попробуйте повторить запрос — ваш текст сохранён.",
@@ -441,24 +507,39 @@ export async function summarizeWithLlm(
       );
     }
 
-    const modelSteps = (payload.steps ?? []).filter(
-      (step) => step.type === "model_output",
+    const steps = Array.isArray(typed.steps) ? typed.steps : [];
+    const modelSteps = steps.filter(
+      (step): step is Record<string, unknown> =>
+        isRecord(step) && step.type === "model_output",
     );
     const lastStep = modelSteps[modelSteps.length - 1];
-    rawContent = (lastStep?.content ?? [])
-      .filter((part) => part.type === "text" && typeof part.text === "string")
-      .map((part) => part.text ?? "")
+    const parts = Array.isArray(lastStep?.content) ? lastStep.content : [];
+    rawContent = parts
+      .filter(
+        (part): part is { type: string; text: string } =>
+          isRecord(part) && part.type === "text" && typeof part.text === "string",
+      )
+      .map((part) => part.text)
       .join("");
 
-    if (payload.usage) {
+    if (isRecord(typed.usage)) {
       usage = {
-        inputTokens: payload.usage.total_input_tokens,
-        outputTokens: payload.usage.total_output_tokens,
-        thoughtTokens: payload.usage.total_thought_tokens,
+        inputTokens:
+          typeof typed.usage.total_input_tokens === "number"
+            ? typed.usage.total_input_tokens
+            : undefined,
+        outputTokens:
+          typeof typed.usage.total_output_tokens === "number"
+            ? typed.usage.total_output_tokens
+            : undefined,
+        thoughtTokens:
+          typeof typed.usage.total_thought_tokens === "number"
+            ? typed.usage.total_thought_tokens
+            : undefined,
       };
     }
   } else if (config.provider === "anthropic") {
-    const payload = await fetchJsonWithTimeout<AnthropicResponse>(
+    const payload = await fetchJsonWithTimeout<unknown>(
       `${baseUrl}/messages`,
       {
         method: "POST",
@@ -481,12 +562,27 @@ export async function summarizeWithLlm(
       config.signal,
     );
 
-    rawContent = (payload.content ?? [])
-      .filter((block) => block.type === "text" && typeof block.text === "string")
-      .map((block) => block.text ?? "")
+    if (!isRecord(payload)) {
+      throw invalidModelPayloadError();
+    }
+    const typed = payload as AnthropicResponse;
+    if (typed.stop_reason === "max_tokens") {
+      throw truncatedModelOutputError();
+    }
+    if (typed.stop_reason === "refusal") {
+      throw blockedModelOutputError();
+    }
+
+    const blocks = Array.isArray(typed.content) ? typed.content : [];
+    rawContent = blocks
+      .filter(
+        (block): block is { type: string; text: string } =>
+          isRecord(block) && block.type === "text" && typeof block.text === "string",
+      )
+      .map((block) => block.text)
       .join("");
   } else {
-    const payload = await fetchJsonWithTimeout<OpenAiCompatibleResponse>(
+    const payload = await fetchJsonWithTimeout<unknown>(
       `${baseUrl}/chat/completions`,
       {
         method: "POST",
@@ -511,7 +607,21 @@ export async function summarizeWithLlm(
       config.signal,
     );
 
-    rawContent = payload.choices?.[0]?.message?.content ?? "";
+    if (!isRecord(payload)) {
+      throw invalidModelPayloadError();
+    }
+    const typed = payload as OpenAiCompatibleResponse;
+    const firstChoice = Array.isArray(typed.choices) && isRecord(typed.choices[0])
+      ? typed.choices[0]
+      : undefined;
+    if (firstChoice?.finish_reason === "length") {
+      throw truncatedModelOutputError();
+    }
+    if (firstChoice?.finish_reason === "content_filter") {
+      throw blockedModelOutputError();
+    }
+    const message = isRecord(firstChoice?.message) ? firstChoice.message : undefined;
+    rawContent = typeof message?.content === "string" ? message.content : "";
   }
 
   if (!rawContent || !rawContent.trim()) {
@@ -527,11 +637,6 @@ export async function summarizeWithLlm(
     const brief = parseAndNormalizeBrief(rawContent);
     return { brief, durationMs: Date.now() - startedAt, usage };
   } catch {
-    throw new LlmError(
-      "INVALID_MODEL_OUTPUT",
-      "Ответ языковой модели пришёл в некорректном формате. Попробуйте повторить запрос — ваш текст сохранён.",
-      502,
-      true,
-    );
+    throw invalidModelPayloadError();
   }
 }

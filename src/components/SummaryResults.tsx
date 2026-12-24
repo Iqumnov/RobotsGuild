@@ -78,7 +78,8 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
     scheduleReset();
   };
 
-  const safeDurationSec = (Math.max(0, meta.durationMs) / 1000).toFixed(1);
+  const safeDurationMs = Number.isFinite(meta.durationMs) ? Math.max(0, meta.durationMs) : 0;
+  const safeDurationSec = (safeDurationMs / 1000).toFixed(1);
   const copyLabel =
     copyState === "copied"
       ? "Скопировано в Markdown"
@@ -168,6 +169,7 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
             lineHeight: 1.65,
             fontWeight: 400,
             color: "#131628",
+            overflowWrap: "anywhere",
           }}
         >
           {brief.summary}
@@ -256,13 +258,14 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
                     color: "#131628",
                     lineHeight: 1.5,
                     flex: "1 1 260px",
+                    overflowWrap: "anywhere",
                   }}
                 >
                   {task.title}
                 </span>
 
                 {(task.owner || task.deadline) && (
-                  <span style={{ display: "inline-flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <span style={{ display: "inline-flex", gap: "0.4rem", flexWrap: "wrap", maxWidth: "100%" }}>
                     {task.owner && (
                       <span
                         className="pq-font-brand"
@@ -273,6 +276,7 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
                           padding: "0.18rem 0.62rem",
                           borderRadius: "9999px",
                           fontWeight: 600,
+                          overflowWrap: "anywhere",
                         }}
                       >
                         {task.owner}
@@ -287,6 +291,7 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
                           background: "#f5f6fa",
                           padding: "0.18rem 0.62rem",
                           borderRadius: "9999px",
+                          overflowWrap: "anywhere",
                         }}
                       >
                         {task.deadline}

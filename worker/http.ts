@@ -29,9 +29,22 @@ export async function readUtf8WithLimit(
     }
     chunks.push(decoder.decode());
     return chunks.join("");
+  } catch (err) {
+    if (!(err instanceof PayloadTooLargeError)) {
+      await reader.cancel().catch(() => undefined);
+    }
+    throw err;
   } finally {
     reader.releaseLock();
   }
+}
+
+export function parseContentLengthHeader(raw: string | null): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 /**
@@ -39,22 +52,42 @@ export async function readUtf8WithLimit(
  * per-IP rate limiting by rotating interface identifiers inside the same subnet.
  */
 export function normalizeClientIpForRateLimit(rawIp: string): string {
-  const trimmed = rawIp.trim().toLowerCase();
-  if (!trimmed || !trimmed.includes(":")) {
-    return trimmed || "local";
+  const noZone = rawIp.trim().toLowerCase().split("%")[0] ?? "";
+  if (!noZone || !noZone.includes(":")) {
+    return noZone || "local";
   }
 
-  // Handle IPv4-mapped IPv6 (e.g. ::ffff:192.0.2.1)
-  if (trimmed.includes(".")) {
-    return trimmed;
+  // Handle dotted IPv4-mapped IPv6 (e.g. ::ffff:192.0.2.1)
+  if (noZone.includes(".")) {
+    return noZone;
   }
 
-  const [leftRaw, rightRaw] = trimmed.split("::");
+  const parts = noZone.split("::");
+  if (parts.length > 2) {
+    return noZone.slice(0, 64);
+  }
+
+  const [leftRaw, rightRaw] = parts;
   const left = leftRaw ? leftRaw.split(":").filter(Boolean) : [];
   const right = rightRaw ? rightRaw.split(":").filter(Boolean) : [];
   const missing = Math.max(0, 8 - left.length - right.length);
-  const full = [...left, ...Array<string>(missing).fill("0"), ...right].slice(0, 8);
-  const prefix = full.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+  const full = [...left, ...Array<string>(missing).fill("0"), ...right]
+    .slice(0, 8)
+    .map((group) => group.replace(/^0+(?=.)/, ""));
+
+  // Preserve individual hex-form IPv4-mapped addresses (e.g. ::ffff:c000:0201)
+  if (
+    full[0] === "0" &&
+    full[1] === "0" &&
+    full[2] === "0" &&
+    full[3] === "0" &&
+    full[4] === "0" &&
+    full[5] === "ffff"
+  ) {
+    return `::ffff:${full[6]}:${full[7]}`;
+  }
+
+  const prefix = full.slice(0, 4).join(":");
   return `${prefix}::/64`;
 }
 

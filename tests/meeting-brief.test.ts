@@ -8,9 +8,17 @@ import {
   validateTranscriptClient,
   wrapTranscriptForPrompt,
 } from "../shared/schema";
-import { normalizeClientIpForRateLimit } from "../worker/http";
+import {
+  normalizeClientIpForRateLimit,
+  parseContentLengthHeader,
+} from "../worker/http";
 import { handleApiRequest, type WorkerEnv } from "../worker/index";
 import { MAX_UPSTREAM_RESPONSE_BYTES, summarizeWithLlm } from "../worker/llm";
+import {
+  MAX_REQUESTS_PER_WINDOW,
+  MAX_TRACKED_KEYS,
+  MemoryRateLimiter,
+} from "../worker/rateLimit";
 
 function makeMockEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
   return {
@@ -89,6 +97,33 @@ describe("parseAndNormalizeBrief", () => {
     expect(brief).toEqual({ summary: "Встреча прошла без задач.", tasks: [] });
   });
 
+  it("keeps direct JSON intact when summary contains code fences and normalizes null tasks", () => {
+    const raw = JSON.stringify({
+      summary: "Обсудили фрагмент ```const x = 1``` и договорились не спешить.",
+      tasks: null,
+    });
+    expect(parseAndNormalizeBrief(raw)).toEqual({
+      summary: "Обсудили фрагмент ```const x = 1``` и договорились не спешить.",
+      tasks: [],
+    });
+  });
+
+  it("normalizes expanded Russian and English null sentinel phrases", () => {
+    const raw = JSON.stringify({
+      summary: "Короткий синк.",
+      tasks: [
+        { title: "Задача 1", owner: "не уточняется", deadline: "без срока" },
+        { title: "Задача 2", owner: "отсутствует", deadline: "not specified" },
+        { title: "Задача 3", owner: "не обговаривалось", deadline: "no deadline" },
+      ],
+    });
+    expect(parseAndNormalizeBrief(raw).tasks).toEqual([
+      { title: "Задача 1", owner: null, deadline: null },
+      { title: "Задача 2", owner: null, deadline: null },
+      { title: "Задача 3", owner: null, deadline: null },
+    ]);
+  });
+
   it("rejects malformed, incomplete, or oversized model payloads", () => {
     expect(() => parseAndNormalizeBrief("not json")).toThrow();
     expect(() => parseAndNormalizeBrief(JSON.stringify({ tasks: [] }))).toThrow();
@@ -125,7 +160,36 @@ describe("normalizeClientIpForRateLimit", () => {
     expect(normalizeClientIpForRateLimit("203.0.113.10")).toBe("203.0.113.10");
     expect(normalizeClientIpForRateLimit("2001:db8:0001:0002::1")).toBe("2001:db8:1:2::/64");
     expect(normalizeClientIpForRateLimit("2001:db8:1:2:ffff::9")).toBe("2001:db8:1:2::/64");
+    expect(normalizeClientIpForRateLimit("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
     expect(normalizeClientIpForRateLimit("::ffff:192.0.2.1")).toBe("::ffff:192.0.2.1");
+    expect(normalizeClientIpForRateLimit("::ffff:c000:0201")).toBe("::ffff:c000:201");
+    expect(normalizeClientIpForRateLimit("2001::db8::1")).toBe("2001::db8::1");
+  });
+});
+
+describe("parseContentLengthHeader", () => {
+  it("accepts only non-negative base-10 integers", () => {
+    expect(parseContentLengthHeader("1024")).toBe(1024);
+    expect(parseContentLengthHeader(" 0 ")).toBe(0);
+    expect(parseContentLengthHeader("-5")).toBeNull();
+    expect(parseContentLengthHeader("1e6")).toBeNull();
+    expect(parseContentLengthHeader("10, 999999")).toBeNull();
+    expect(parseContentLengthHeader(null)).toBeNull();
+  });
+});
+
+describe("MemoryRateLimiter", () => {
+  it("enforces MAX_REQUESTS_PER_WINDOW aligned with wrangler.jsonc and caps tracked keys", () => {
+    const limiter = new MemoryRateLimiter();
+    for (let i = 0; i < MAX_REQUESTS_PER_WINDOW; i += 1) {
+      expect(limiter.check("ip-1", 1000).allowed).toBe(true);
+    }
+    expect(limiter.check("ip-1", 1000).allowed).toBe(false);
+
+    for (let i = 0; i < MAX_TRACKED_KEYS + 50; i += 1) {
+      limiter.check(`flood-${i}`, 2000);
+    }
+    expect(limiter.size).toBeLessThanOrEqual(MAX_TRACKED_KEYS);
   });
 });
 
@@ -164,6 +228,7 @@ describe("handleApiRequest", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-request-id")).toBeTruthy();
@@ -273,6 +338,32 @@ describe("handleApiRequest", () => {
     );
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("60");
+  });
+
+  it("falls back to in-memory limiter if RATE_LIMITER binding throws", async () => {
+    const brokenLimiter = {
+      limit: async () => {
+        throw new Error("transient platform error");
+      },
+    } as unknown as RateLimit;
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.42",
+          origin: "https://meeting-brief.iqumnov.com",
+        },
+        body: JSON.stringify({ transcript: "Аня подготовит макет." }),
+      }),
+      makeMockEnv({ LLM_API_KEY: "test-key", RATE_LIMITER: brokenLimiter }),
+      async () =>
+        makeGeminiOkResponse({
+          summary: "Сработало через fallback rate limiter.",
+          tasks: [],
+        }),
+    );
+    expect(res.status).toBe(200);
   });
 
   it("rejects blank transcript with 400", async () => {
@@ -512,5 +603,86 @@ describe("handleApiRequest", () => {
       mockFetch,
     );
     expect(brief).toEqual({ summary: "Задач не обсуждали.", tasks: [] });
+  });
+
+  it("handles null/array upstream JSON, invalid UTF-8, truncation, refusal, and bad LLM_BASE_URL", async () => {
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-key" },
+        async () => new Response("null", { status: 200 }),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT", status: 502 });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "openai", model: "gpt-4.1-mini", apiKey: "sk-key" },
+        async () => new Response("[]", { status: 200 }),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT", status: 502 });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "anthropic", model: "claude-haiku-4-5-20251001", apiKey: "ant-key" },
+        async () =>
+          new Response(JSON.stringify({ stop_reason: "max_tokens", content: [] }), { status: 200 }),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT", retryable: false });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "openai", model: "gpt-4.1-mini", apiKey: "sk-key" },
+        async () =>
+          new Response(
+            JSON.stringify({ choices: [{ finish_reason: "content_filter", message: {} }] }),
+            { status: 200 },
+          ),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT", retryable: false });
+
+    await expect(
+      summarizeWithLlm(
+        "Тест.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-key" },
+        async () => new Response(new Uint8Array([0xff, 0xfe, 0xfd]), { status: 200 }),
+      ),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", status: 502 });
+
+    await expect(
+      summarizeWithLlm("Тест.", {
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        apiKey: "sk-key",
+        baseUrl: "https://user:pass@example.com/v1",
+      }),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: false });
+
+    await expect(
+      summarizeWithLlm("Тест.", {
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        apiKey: "sk-key",
+        baseUrl: "https://example.com/v1?foo=bar",
+      }),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: false });
+  });
+
+  it("aborts retry backoff sleep immediately when client cancels", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    await expect(
+      summarizeWithLlm(
+        "Тест отмены в паузе.",
+        { provider: "gemini", model: "gemini-helium", apiKey: "gem-key", signal: controller.signal },
+        async () => {
+          setTimeout(() => controller.abort(), 30);
+          return new Response("busy", { status: 503 });
+        },
+      ),
+    ).rejects.toMatchObject({ code: "PROVIDER_TIMEOUT", status: 499 });
+    expect(Date.now() - started).toBeLessThan(350);
   });
 });

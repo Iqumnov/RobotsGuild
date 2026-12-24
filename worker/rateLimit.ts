@@ -3,15 +3,20 @@ interface BucketEntry {
 }
 
 const WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 20;
-const MAX_TRACKED_KEYS = 2_000;
+export const MAX_REQUESTS_PER_WINDOW = 12;
+export const MAX_TRACKED_KEYS = 2_000;
 
 export class MemoryRateLimiter {
   private readonly buckets = new Map<string, BucketEntry>();
 
   check(key: string, now = Date.now()): { allowed: boolean; retryAfterSec: number } {
-    if (this.buckets.size > MAX_TRACKED_KEYS) {
+    if (!this.buckets.has(key) && this.buckets.size >= MAX_TRACKED_KEYS) {
       this.prune(now);
+      while (this.buckets.size >= MAX_TRACKED_KEYS) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.buckets.delete(oldestKey);
+      }
     }
 
     const entry = this.buckets.get(key) ?? { timestamps: [] };
@@ -27,6 +32,10 @@ export class MemoryRateLimiter {
     entry.timestamps.push(now);
     this.buckets.set(key, entry);
     return { allowed: true, retryAfterSec: 0 };
+  }
+
+  get size(): number {
+    return this.buckets.size;
   }
 
   private prune(now: number): void {

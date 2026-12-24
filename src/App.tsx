@@ -17,6 +17,21 @@ type ViewState =
 
 const CLIENT_TIMEOUT_MS = 55_000;
 
+function isValidSuccessPayload(payload: unknown): payload is SummarizeSuccessResponse {
+  if (!payload || typeof payload !== "object") return false;
+  const obj = payload as Record<string, unknown>;
+  if (obj.ok !== true || !obj.data || typeof obj.data !== "object") return false;
+  if (!obj.meta || typeof obj.meta !== "object") return false;
+  const data = obj.data as Record<string, unknown>;
+  const meta = obj.meta as Record<string, unknown>;
+  return (
+    typeof data.summary === "string" &&
+    Array.isArray(data.tasks) &&
+    typeof meta.durationMs === "number" &&
+    Number.isFinite(meta.durationMs)
+  );
+}
+
 function fallbackHttpMessage(status: number): string {
   if (status === 429) {
     return "Слишком много запросов подряд. Подождите немного и повторите попытку.";
@@ -120,8 +135,19 @@ export function App() {
             ? payload.error.message
             : fallbackHttpMessage(response.status);
         const retryable =
-          payload && !payload.ok ? payload.error.retryable : response.status >= 429 || response.status >= 500;
+          payload && !payload.ok
+            ? payload.error.retryable
+            : response.status === 429 || response.status >= 500;
         setView({ status: "error", message, retryable });
+        return;
+      }
+
+      if (!isValidSuccessPayload(payload)) {
+        setView({
+          status: "error",
+          message: "Сервер вернул некорректный ответ. Попробуйте повторить — ваш текст сохранён.",
+          retryable: true,
+        });
         return;
       }
 

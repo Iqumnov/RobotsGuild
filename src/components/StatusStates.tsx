@@ -12,7 +12,13 @@ export function LoadingState() {
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setStep((prev) => (prev + 1 < STEPS.length ? prev + 1 : prev));
+      setStep((prev) => {
+        if (prev + 1 >= STEPS.length - 1) {
+          window.clearInterval(id);
+          return STEPS.length - 1;
+        }
+        return prev + 1;
+      });
     }, 1700);
     return () => window.clearInterval(id);
   }, []);
@@ -96,7 +102,15 @@ export function ErrorState({ message, retryable, onRetry }: ErrorStateProps) {
         >
           Ошибка обработки
         </div>
-        <p style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.55, color: "#131628" }}>
+        <p
+          style={{
+            margin: 0,
+            fontSize: "0.94rem",
+            lineHeight: 1.55,
+            color: "#131628",
+            overflowWrap: "anywhere",
+          }}
+        >
           {message}
         </p>
       </div>

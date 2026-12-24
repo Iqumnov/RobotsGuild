@@ -21,7 +21,7 @@ export const summarizeRequestSchema = z.object({
 export type SummarizeRequest = z.infer<typeof summarizeRequestSchema>;
 
 const NULL_SENTINEL_RE =
-  /^(не\s+указан[аоы]?|не\s+определ[её]н[аоы]?|не\s+задан[аоы]?|неизвестно|нет|none|null|n\/a|tbd|unknown|-|–|—)$/i;
+  /^(не\s+указан[аоы]?|не\s+определ[её]н[аоы]?|не\s+задан[аоы]?|не\s+уточн(?:ен[аоы]?|яется)|не\s+обговаривал(?:ся|ась|ось|ись)|не\s+оговорен[аоы]?|не\s+решен[оа]?|без\s+срока|отсутствует|неизвестно|нет|none|null|n\/a|tbd|unknown|not\s+specified|not\s+set|no\s+deadline|-|–|—)$/i;
 
 const nullableTrimmedString = z
   .string()
@@ -63,7 +63,10 @@ export const meetingBriefSchema = z.object({
     .refine((value) => value.length <= MAX_SUMMARY_CHARS, {
       message: "Резюме встречи слишком длинное.",
     }),
-  tasks: z.array(actionItemSchema).max(MAX_TASKS_COUNT).default([]),
+  tasks: z.preprocess(
+    (value) => (value == null ? [] : value),
+    z.array(actionItemSchema).max(MAX_TASKS_COUNT),
+  ),
 });
 
 export type ActionItem = z.infer<typeof actionItemSchema>;
@@ -163,14 +166,26 @@ export function validateTranscriptClient(
 
 export function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
+  const trySliceObject = (text: string): string | null => {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start === -1 || end === -1 || end <= start) return null;
+    return text.slice(start, end + 1);
+  };
+
+  // Prefer direct JSON objects so backtick fences inside string values are never unwrapped.
+  if (trimmed.startsWith("{")) {
+    const direct = trySliceObject(trimmed);
+    if (direct) return direct;
+  }
+
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) {
+  const extracted = trySliceObject(candidate);
+  if (!extracted) {
     throw new Error("NO_JSON_OBJECT_FOUND");
   }
-  return candidate.slice(start, end + 1);
+  return extracted;
 }
 
 export function parseAndNormalizeBrief(rawModelText: string): MeetingBrief {

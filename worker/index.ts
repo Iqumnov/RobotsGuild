@@ -7,6 +7,7 @@ import {
 import {
   PayloadTooLargeError,
   normalizeClientIpForRateLimit,
+  parseContentLengthHeader,
   readUtf8WithLimit,
 } from "./http";
 import {
@@ -42,6 +43,7 @@ const API_SECURITY_HEADERS: Record<string, string> = {
   "strict-transport-security": "max-age=31536000; includeSubDomains",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
+  "x-robots-tag": "noindex, nofollow",
 };
 
 function jsonResponse(
@@ -114,6 +116,7 @@ function isAllowedOrigin(request: Request, requestUrl: URL): boolean {
 async function checkRateLimit(
   request: Request,
   env: WorkerEnv,
+  requestId: string,
 ): Promise<{ allowed: boolean; retryAfterSec: number }> {
   const rawIp =
     request.headers.get("cf-connecting-ip") ??
@@ -122,14 +125,24 @@ async function checkRateLimit(
   const clientKey = normalizeClientIpForRateLimit(rawIp);
 
   if (env.RATE_LIMITER) {
-    const outcome = await env.RATE_LIMITER.limit({ key: `summarize:${clientKey}` });
-    return {
-      allowed: outcome.success,
-      retryAfterSec: outcome.success ? 0 : 60,
-    };
+    try {
+      const outcome = await env.RATE_LIMITER.limit({ key: `summarize:${clientKey}` });
+      return {
+        allowed: outcome.success,
+        retryAfterSec: outcome.success ? 0 : 60,
+      };
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: "rate_limiter_fallback",
+          requestId,
+          errorName: err instanceof Error ? err.name : "UnknownError",
+        }),
+      );
+    }
   }
 
-  // Fallback for local unit tests without Cloudflare Rate Limiting binding
+  // Fallback for local tests or transient Cloudflare Rate Limiting binding failures
   return fallbackRateLimiter.check(clientKey);
 }
 
@@ -167,21 +180,18 @@ async function handleSummarize(
     );
   }
 
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader) {
-    const declared = Number(contentLengthHeader);
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-      return errorResponse(
-        "PAYLOAD_TOO_LARGE",
-        "Запрос слишком большой. Сократите расшифровку и попробуйте снова.",
-        413,
-        false,
-        requestId,
-      );
-    }
+  const declaredLength = parseContentLengthHeader(request.headers.get("content-length"));
+  if (declaredLength !== null && declaredLength > MAX_BODY_BYTES) {
+    return errorResponse(
+      "PAYLOAD_TOO_LARGE",
+      "Запрос слишком большой. Сократите расшифровку и попробуйте снова.",
+      413,
+      false,
+      requestId,
+    );
   }
 
-  const rate = await checkRateLimit(request, env);
+  const rate = await checkRateLimit(request, env, requestId);
   if (!rate.allowed) {
     console.warn(
       JSON.stringify({
@@ -310,19 +320,22 @@ async function handleSummarize(
     );
   } catch (err) {
     if (err instanceof LlmError) {
-      console.error(
-        JSON.stringify({
-          event: "summarize_llm_error",
-          requestId,
-          provider,
-          model,
-          thinkingLevel,
-          code: err.code,
-          status: err.status,
-          upstreamStatus: err.upstreamStatus,
-          retryable: err.retryable,
-        }),
-      );
+      const logPayload = JSON.stringify({
+        event: err.status === 499 ? "summarize_client_aborted" : "summarize_llm_error",
+        requestId,
+        provider,
+        model,
+        thinkingLevel,
+        code: err.code,
+        status: err.status,
+        upstreamStatus: err.upstreamStatus,
+        retryable: err.retryable,
+      });
+      if (err.status === 499) {
+        console.log(logPayload);
+      } else {
+        console.error(logPayload);
+      }
       return errorResponse(err.code, err.message, err.status, err.retryable, requestId);
     }
 
