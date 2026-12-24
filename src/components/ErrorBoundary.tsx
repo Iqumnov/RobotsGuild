@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           >
             Попробуйте перезагрузить страницу — данные расшифровок нигде не сохраняются.
           </p>
-          <StampButton onClick={() => window.location.reload()}>
+          <StampButton label="Перезагрузить" onClick={() => window.location.reload()}>
             Перезагрузить
           </StampButton>
         </div>

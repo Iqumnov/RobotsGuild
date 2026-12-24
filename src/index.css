@@ -176,6 +176,67 @@ body::-webkit-scrollbar {
 }
 
 /* ============================================================================
+   WebGL2 Three.js PBR Studio Keycap Stage + Seamless CSS 9-Layer Fallback
+   ============================================================================ */
+.rg-stamp-3d-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 212px;
+  height: 76px;
+}
+
+.rg-stamp-3d-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 320px;
+  height: 148px;
+  transform: translate(-50%, -48%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.rg-stamp-3d-stage.is-ready .rg-stamp-3d-canvas {
+  opacity: 1;
+}
+
+.rg-stamp-fallback {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.rg-stamp-hit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  width: 196px;
+  height: 66px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.rg-stamp-hit:disabled {
+  cursor: not-allowed;
+}
+
+.rg-stamp-hit:focus-visible {
+  outline: 2px solid var(--rg-accent);
+  outline-offset: 6px;
+}
+
+/* ============================================================================
    Machined CNC Aluminum Housing + Sculpted Emerald Keycap / Desk Stamp Button
    9 optical & physical layers · Zero WebGL bloat · Pure 60fps CSS + SVG grain
    ============================================================================ */

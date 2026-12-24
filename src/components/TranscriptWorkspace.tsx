@@ -275,6 +275,7 @@ export function TranscriptWorkspace({
         <div aria-hidden="true" />
         <StampButton
           id="btn-summarize"
+          label={isLoading ? "Разбираю..." : "Разобрать"}
           onClick={onSubmit}
           disabled={isLoading}
           isLoading={isLoading}
@@ -336,7 +337,7 @@ export function TranscriptWorkspace({
           justifyContent: "center",
           flexWrap: "wrap",
           gap: "0.45rem",
-          marginTop: "1.4rem",
+          marginTop: "1.15rem",
           width: "100%",
         }}
       >

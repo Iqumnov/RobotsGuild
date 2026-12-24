@@ -15,7 +15,7 @@ type ViewState =
   | { status: "success"; brief: MeetingBrief; meta: SummarizeSuccessResponse["meta"] }
   | { status: "error"; message: string; retryable: boolean };
 
-const CLIENT_TIMEOUT_MS = 40_000;
+const CLIENT_TIMEOUT_MS = 55_000;
 
 function fallbackHttpMessage(status: number): string {
   if (status === 429) {

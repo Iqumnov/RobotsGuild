@@ -41,7 +41,7 @@ const DEFAULT_BASE_URLS: Record<LlmProvider, string> = {
   anthropic: "https://api.anthropic.com/v1",
 };
 
-const PROVIDER_TIMEOUT_MS = 28_000;
+const PROVIDER_TIMEOUT_MS = 45_000;
 const TRANSIENT_RETRY_BASE_MS = 500;
 const TRANSIENT_RETRY_JITTER_MS = 300;
 const MIN_RETRY_BUDGET_MS = 10_000;
