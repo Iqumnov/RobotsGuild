@@ -1,6 +1,7 @@
 import { CalendarClock, MessageSquareOff, Users, X, type LucideIcon } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -30,6 +31,26 @@ const SAMPLE_ICONS: Record<SampleTranscriptId, LucideIcon> = {
 const MAX_TEXTAREA_HEIGHT = 380;
 const MIN_TEXTAREA_HEIGHT = 54;
 
+function buildSparkButtonPath(width: number, height: number): string {
+  const w = Math.max(48, width);
+  const h = Math.max(32, height);
+  const r = 8;
+  return [
+    `M ${r} 0`,
+    `H ${w - 19}`,
+    `C ${w - 15.5} 0 ${w - 15.4} 2.2 ${w - 14.2} 5.2`,
+    `C ${w - 12.2} 10 ${w - 10} 12.2 ${w - 5.2} 14.2`,
+    `C ${w - 2.2} 15.4 ${w} 15.5 ${w} 19`,
+    `V ${h - r}`,
+    `A ${r} ${r} 0 0 1 ${w - r} ${h}`,
+    `H ${r}`,
+    `A ${r} ${r} 0 0 1 0 ${h - r}`,
+    `V ${r}`,
+    `A ${r} ${r} 0 0 1 ${r} 0`,
+    "Z",
+  ].join(" ");
+}
+
 export function TranscriptWorkspace({
   transcript,
   validationError,
@@ -42,6 +63,8 @@ export function TranscriptWorkspace({
   onSubmit,
 }: TranscriptWorkspaceProps) {
   const mirrorRef = useRef<HTMLDivElement>(null);
+  const ctaBtnRef = useRef<HTMLButtonElement>(null);
+  const [ctaSize, setCtaSize] = useState<{ width: number; height: number } | null>(null);
   const [isScrollable, setIsScrollable] = useState(false);
   const [isScrolledToBottom, setIsScrolledToBottom] = useState(false);
   const [isWrapped, setIsWrapped] = useState(false);
@@ -98,6 +121,37 @@ export function TranscriptWorkspace({
       observer.disconnect();
     };
   }, [transcript, textareaRef]);
+
+  useLayoutEffect(() => {
+    const btn = ctaBtnRef.current;
+    if (!btn) return;
+
+    const updateSize = (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return;
+      setCtaSize((prev) =>
+        prev &&
+        Math.abs(prev.width - width) < 0.05 &&
+        Math.abs(prev.height - height) < 0.05
+          ? prev
+          : { width, height },
+      );
+    };
+
+    const rect = btn.getBoundingClientRect();
+    updateSize(rect.width, rect.height);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0];
+      if (box) {
+        updateSize(box.inlineSize, box.blockSize);
+      } else {
+        const nextRect = btn.getBoundingClientRect();
+        updateSize(nextRect.width, nextRect.height);
+      }
+    });
+    observer.observe(btn);
+    return () => observer.disconnect();
+  }, [isLoading]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -292,6 +346,7 @@ export function TranscriptWorkspace({
         <div aria-hidden="true" />
         <div className={`rg-spark-btn-wrap${isLoading ? " is-loading" : ""}`}>
           <button
+            ref={ctaBtnRef}
             id="btn-summarize"
             type="button"
             className="rg-spark-btn pq-font-brand"
@@ -300,21 +355,41 @@ export function TranscriptWorkspace({
             aria-busy={isLoading}
             title="Разобрать (Ctrl/Cmd + Enter)"
           >
-            {isLoading && (
+            {ctaSize && (
               <svg
-                className="pq-spinner"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
+                className="rg-spark-bg"
+                viewBox={`0 0 ${ctaSize.width} ${ctaSize.height}`}
                 aria-hidden="true"
               >
-                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                <defs>
+                  <linearGradient id="rg-btn-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#0f8a44" />
+                    <stop offset="100%" stopColor="#0a6e35" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d={buildSparkButtonPath(ctaSize.width, ctaSize.height)}
+                  fill={isLoading ? "rgba(15, 138, 68, 0.58)" : "url(#rg-btn-grad)"}
+                />
               </svg>
             )}
-            <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
+            <span className="rg-spark-label">
+              {isLoading && (
+                <svg
+                  className="pq-spinner"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                </svg>
+              )}
+              <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
+            </span>
           </button>
 
           <svg
