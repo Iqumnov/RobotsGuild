@@ -4,7 +4,7 @@
 
 Собрано под тестовое задание **Robots Guild** на **React 19 + TypeScript + Tailwind CSS v4 + Cloudflare Workers (Static Assets)** с поддержкой **Google Gemini Interactions API (`gemini-helium`)**, а также DeepSeek, OpenAI и Anthropic.
 
-- **Демо:** https://meeting-brief.iqumnov.com
+- **Демо:** https://robotsguild.iqumnov.com
 - **Репозиторий:** https://github.com/Iqumnov/RobotsGuild
 
 ## Возможности

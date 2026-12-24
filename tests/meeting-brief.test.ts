@@ -227,7 +227,7 @@ describe("formatBriefAsMarkdown", () => {
 describe("handleApiRequest", () => {
   it("returns health with security headers and without exposing API key", async () => {
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/health"),
+      new Request("https://robotsguild.iqumnov.com/api/health"),
       makeMockEnv({ LLM_API_KEY: "secret-should-not-leak" }),
     );
     const body = (await res.json()) as Record<string, unknown>;
@@ -249,13 +249,13 @@ describe("handleApiRequest", () => {
 
   it("supports HEAD and rejects POST on /api/health", async () => {
     const headRes = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/health", { method: "HEAD" }),
+      new Request("https://robotsguild.iqumnov.com/api/health", { method: "HEAD" }),
       makeMockEnv(),
     );
     expect(headRes.status).toBe(200);
 
     const postRes = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/health", { method: "POST" }),
+      new Request("https://robotsguild.iqumnov.com/api/health", { method: "POST" }),
       makeMockEnv(),
     );
     expect(postRes.status).toBe(405);
@@ -264,7 +264,7 @@ describe("handleApiRequest", () => {
 
   it("rejects foreign Origin and cross-site Sec-Fetch-Site with 403", async () => {
     const foreign = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -279,7 +279,7 @@ describe("handleApiRequest", () => {
     expect(foreignBody.error.code).toBe("FORBIDDEN_ORIGIN");
 
     const crossSite = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -294,7 +294,7 @@ describe("handleApiRequest", () => {
 
   it("rejects non-JSON Content-Type with 415", async () => {
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: { "content-type": "text/plain" },
         body: "plain text",
@@ -314,7 +314,7 @@ describe("handleApiRequest", () => {
         controller.close();
       },
     });
-    const req = new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+    const req = new Request("https://robotsguild.iqumnov.com/api/summarize", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: stream,
@@ -332,11 +332,11 @@ describe("handleApiRequest", () => {
       limit: async () => ({ success: false }),
     } as unknown as RateLimit;
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
         },
         body: JSON.stringify({ transcript: "Аня подготовит макет." }),
       }),
@@ -353,12 +353,12 @@ describe("handleApiRequest", () => {
       },
     } as unknown as RateLimit;
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "cf-connecting-ip": "198.51.100.42",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
         },
         body: JSON.stringify({ transcript: "Аня подготовит макет." }),
       }),
@@ -374,7 +374,7 @@ describe("handleApiRequest", () => {
 
   it("rejects blank transcript with 400", async () => {
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ transcript: "   \n  " }),
@@ -389,7 +389,7 @@ describe("handleApiRequest", () => {
 
   it("returns 503 when LLM_API_KEY is missing", async () => {
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ transcript: "Аня подготовит макет." }),
@@ -421,11 +421,11 @@ describe("handleApiRequest", () => {
     };
 
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
           "sec-fetch-site": "same-origin",
         },
         body: JSON.stringify({
@@ -721,11 +721,11 @@ describe("handleApiRequest", () => {
     };
 
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
         },
         body: JSON.stringify({ transcript: "Короткая встреча." }),
       }),
@@ -767,11 +767,11 @@ describe("handleApiRequest", () => {
     };
 
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
         },
         body: JSON.stringify({ transcript: "Тест второго провайдера." }),
       }),
@@ -794,11 +794,11 @@ describe("handleApiRequest", () => {
 
   it("forwards HTTP 503 and Retry-After header when all fallback targets are overloaded", async () => {
     const res = await handleApiRequest(
-      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+      new Request("https://robotsguild.iqumnov.com/api/summarize", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://meeting-brief.iqumnov.com",
+          origin: "https://robotsguild.iqumnov.com",
         },
         body: JSON.stringify({ transcript: "Перегрузка." }),
       }),

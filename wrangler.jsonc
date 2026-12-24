@@ -8,7 +8,7 @@
   "preview_urls": false,
   "routes": [
     {
-      "pattern": "meeting-brief.iqumnov.com",
+      "pattern": "robotsguild.iqumnov.com",
       "custom_domain": true
     }
   ],
