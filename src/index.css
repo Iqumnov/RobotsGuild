@@ -175,6 +175,22 @@ body::-webkit-scrollbar {
   border-color: rgba(15, 138, 68, 0.28);
 }
 
+.rg-sample-chip.is-active {
+  background-color: rgba(15, 138, 68, 0.1);
+  color: var(--rg-accent-dark);
+  border-color: rgba(15, 138, 68, 0.36);
+}
+
+.rg-icon-btn:not(:disabled):hover {
+  background-color: rgba(19, 22, 40, 0.05);
+  color: var(--rg-ink);
+}
+
+.rg-copy-btn:not(:disabled):hover {
+  background-color: rgba(15, 138, 68, 0.08);
+  color: var(--rg-accent-dark);
+}
+
 /* Primary CTA with top-right corner sculpted into a 4-point AI sparkle */
 .rg-spark-btn-wrap {
   position: relative;
@@ -334,11 +350,36 @@ body::-webkit-scrollbar {
   animation: pq-fade-up 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes rg-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+.rg-skeleton-bar {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eceef4 0%, #f6f7fb 50%, #eceef4 100%);
+  background-size: 220% 100%;
+  animation: rg-shimmer 1.65s ease-in-out infinite;
+}
+
+.rg-skeleton-pill {
+  border-radius: 9999px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pq-fade-up,
   .pq-spinner,
-  .rg-spark-btn-wrap.is-loading .rg-spark-star {
+  .rg-spark-btn-wrap.is-loading .rg-spark-star,
+  .rg-skeleton-bar {
     animation: none;
+  }
+  .rg-skeleton-bar {
+    background: #eef0f6;
   }
   .pq-scale-btn:not(:disabled):hover,
   .pq-scale-btn:not(:disabled):active,

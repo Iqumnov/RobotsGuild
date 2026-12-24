@@ -11,8 +11,13 @@ import { TranscriptWorkspace } from "./components/TranscriptWorkspace";
 
 type ViewState =
   | { status: "idle" }
-  | { status: "loading" }
-  | { status: "success"; brief: MeetingBrief; meta: SummarizeSuccessResponse["meta"] }
+  | { status: "loading"; inputChars: number }
+  | {
+      status: "success";
+      brief: MeetingBrief;
+      meta: SummarizeSuccessResponse["meta"];
+      submittedTranscript: string;
+    }
   | { status: "error"; message: string; retryable: boolean };
 
 const CLIENT_TIMEOUT_MS = 55_000;
@@ -51,6 +56,7 @@ export function App() {
   const [view, setView] = useState<ViewState>({ status: "idle" });
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const resultsAnchorRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
 
@@ -66,8 +72,20 @@ export function App() {
     return () => cancelInFlight();
   }, []);
 
+  useEffect(() => {
+    if (view.status !== "loading" && view.status !== "success") return;
+    const anchor = resultsAnchorRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.top <= window.innerHeight * 0.72) return;
+    const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    anchor.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth", block: "nearest" });
+  }, [view.status]);
+
   const hasResults =
     view.status === "success" || view.status === "loading" || view.status === "error";
+  const isResultStale =
+    view.status === "success" && transcript.trim() !== view.submittedTranscript;
 
   const handleChange = (value: string) => {
     setTranscript(value);
@@ -86,6 +104,12 @@ export function App() {
     cancelInFlight();
     setTranscript("");
     setValidationError(null);
+    setView({ status: "idle" });
+    textareaRef.current?.focus();
+  };
+
+  const handleCancel = () => {
+    cancelInFlight();
     setView({ status: "idle" });
     textareaRef.current?.focus();
   };
@@ -110,7 +134,7 @@ export function App() {
     abortRef.current = controller;
     inFlightRef.current = true;
     setValidationError(null);
-    setView({ status: "loading" });
+    setView({ status: "loading", inputChars: check.value.length });
 
     try {
       const response = await fetch("/api/summarize", {
@@ -151,7 +175,12 @@ export function App() {
         return;
       }
 
-      setView({ status: "success", brief: payload.data, meta: payload.meta });
+      setView({
+        status: "success",
+        brief: payload.data,
+        meta: payload.meta,
+        submittedTranscript: check.value,
+      });
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         if (timedOut) {
@@ -251,20 +280,27 @@ export function App() {
             onChange={handleChange}
             onSelectSample={handleSelectSample}
             onClear={handleClear}
+            onCancel={handleCancel}
             onSubmit={runSummarize}
           />
 
-          {view.status === "loading" && <LoadingState />}
-          {view.status === "error" && (
-            <ErrorState
-              message={view.message}
-              retryable={view.retryable}
-              onRetry={runSummarize}
-            />
-          )}
-          {view.status === "success" && (
-            <SummaryResults brief={view.brief} meta={view.meta} />
-          )}
+          <div ref={resultsAnchorRef}>
+            {view.status === "loading" && <LoadingState inputChars={view.inputChars} />}
+            {view.status === "error" && (
+              <ErrorState
+                message={view.message}
+                retryable={view.retryable}
+                onRetry={runSummarize}
+              />
+            )}
+            {view.status === "success" && (
+              <SummaryResults
+                brief={view.brief}
+                meta={view.meta}
+                isStale={isResultStale}
+              />
+            )}
+          </div>
         </main>
       </div>
     </>

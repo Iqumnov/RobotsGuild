@@ -9,6 +9,16 @@ import {
 interface SummaryResultsProps {
   brief: MeetingBrief;
   meta: SummarizeSuccessResponse["meta"];
+  isStale?: boolean;
+}
+
+function formatTaskCount(count: number): string {
+  const abs = Math.abs(count) % 100;
+  const last = abs % 10;
+  if (abs >= 11 && abs <= 14) return `${count} задач`;
+  if (last === 1) return `${count} задача`;
+  if (last >= 2 && last <= 4) return `${count} задачи`;
+  return `${count} задач`;
 }
 
 type CopyState = "idle" | "copied" | "error";
@@ -31,7 +41,7 @@ function fallbackCopyText(text: string): boolean {
   }
 }
 
-export function SummaryResults({ brief, meta }: SummaryResultsProps) {
+export function SummaryResults({ brief, meta, isStale = false }: SummaryResultsProps) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const resetTimerRef = useRef<number | null>(null);
 
@@ -99,6 +109,8 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
         display: "flex",
         flexDirection: "column",
         gap: "1.15rem",
+        opacity: isStale ? 0.62 : 1,
+        transition: "opacity 0.25s ease",
       }}
     >
       {/* Summary card */}
@@ -106,37 +118,58 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "0.75rem",
+            gap: "0.4rem 0.75rem",
             marginBottom: "0.85rem",
           }}
         >
-          <h2
-            className="pq-font-brand"
-            style={{
-              margin: 0,
-              fontSize: "0.74rem",
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: "#0a6e35",
-              fontWeight: 700,
-            }}
-          >
-            Резюме встречи
-          </h2>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+            <h2
+              className="pq-font-brand"
+              style={{
+                margin: 0,
+                fontSize: "0.74rem",
+                letterSpacing: "0.1em",
+                textTransform: "uppercase",
+                color: "#0a6e35",
+                fontWeight: 700,
+              }}
+            >
+              Резюме встречи
+            </h2>
+
+            {isStale && (
+              <span
+                className="pq-font-brand"
+                title="Текст расшифровки изменён — нажмите «Разобрать», чтобы обновить результат"
+                style={{
+                  fontSize: "0.68rem",
+                  fontWeight: 500,
+                  color: "#5b5f73",
+                  background: "#f5f6fa",
+                  border: "1px solid #e6e7ee",
+                  padding: "0.12rem 0.5rem",
+                  borderRadius: "9999px",
+                }}
+              >
+                Текст изменён
+              </span>
+            )}
+          </div>
 
           <button
             id="btn-copy-md"
             type="button"
-            className="pq-scale-btn pq-font-brand"
+            className="pq-scale-btn rg-copy-btn pq-font-brand"
             onClick={handleCopy}
             title={copyLabel}
             aria-label={copyLabel}
             style={{
               background: "transparent",
               border: "none",
-              padding: "0.25rem 0.4rem",
+              padding: "0.28rem 0.52rem",
               cursor: "pointer",
               color:
                 copyState === "copied"
@@ -152,13 +185,18 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
               borderRadius: "8px",
             }}
           >
-            {copyState === "copied" && <span>Скопировано</span>}
-            {copyState === "error" && <span>Ошибка копирования</span>}
             {copyState === "copied" ? (
-              <Check size={16} strokeWidth={2.2} aria-hidden="true" />
+              <Check size={14} strokeWidth={2.2} aria-hidden="true" />
             ) : (
-              <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
+              <Copy size={14} strokeWidth={1.85} aria-hidden="true" />
             )}
+            <span>
+              {copyState === "copied"
+                ? "Скопировано"
+                : copyState === "error"
+                  ? "Ошибка"
+                  : "Markdown"}
+            </span>
           </button>
         </div>
 
@@ -209,7 +247,7 @@ export function SummaryResults({ brief, meta }: SummaryResultsProps) {
               color: "#5b5f73",
             }}
           >
-            {brief.tasks.length} · {safeDurationSec}s
+            {formatTaskCount(brief.tasks.length)} · {safeDurationSec} с
           </span>
         </div>
 

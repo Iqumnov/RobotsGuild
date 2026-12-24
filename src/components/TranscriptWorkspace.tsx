@@ -19,6 +19,7 @@ interface TranscriptWorkspaceProps {
   onChange: (value: string) => void;
   onSelectSample: (text: string) => void;
   onClear: () => void;
+  onCancel: () => void;
   onSubmit: () => void;
 }
 
@@ -60,6 +61,7 @@ export function TranscriptWorkspace({
   onChange,
   onSelectSample,
   onClear,
+  onCancel,
   onSubmit,
 }: TranscriptWorkspaceProps) {
   const mirrorRef = useRef<HTMLDivElement>(null);
@@ -413,13 +415,13 @@ export function TranscriptWorkspace({
         </div>
 
         <div style={{ display: "flex", justifyContent: "flex-start" }}>
-          {transcript.length > 0 && !isLoading && (
+          {(transcript.length > 0 || isLoading) && (
             <button
               type="button"
-              className="pq-scale-btn"
-              onClick={onClear}
-              title="Очистить"
-              aria-label="Очистить"
+              className="pq-scale-btn rg-icon-btn"
+              onClick={isLoading ? onCancel : onClear}
+              title={isLoading ? "Отменить разбор (текст сохранится)" : "Очистить"}
+              aria-label={isLoading ? "Отменить разбор" : "Очистить"}
               style={{
                 height: "46px",
                 width: "46px",
@@ -457,28 +459,32 @@ export function TranscriptWorkspace({
       >
         {SAMPLE_TRANSCRIPTS.map((sample) => {
           const Icon = SAMPLE_ICONS[sample.id];
+          const isActive = transcript === sample.text;
           return (
             <button
               key={sample.id}
               type="button"
-              className="pq-scale-btn rg-sample-chip pq-font-brand"
+              className={`pq-scale-btn rg-sample-chip pq-font-brand${isActive ? " is-active" : ""}`}
               onClick={() => onSelectSample(sample.text)}
               disabled={isLoading}
+              aria-pressed={isActive}
               title={sample.hint}
               aria-label={`${sample.label}: ${sample.hint}`}
               style={{
                 height: "32px",
                 padding: "0 0.8rem",
-                background: "rgba(255, 255, 255, 0.56)",
-                border: "1px solid rgba(230, 231, 238, 0.92)",
+                background: isActive ? "rgba(15, 138, 68, 0.1)" : "rgba(255, 255, 255, 0.56)",
+                border: isActive
+                  ? "1px solid rgba(15, 138, 68, 0.36)"
+                  : "1px solid rgba(230, 231, 238, 0.92)",
                 cursor: isLoading ? "not-allowed" : "pointer",
                 opacity: isLoading ? 0.45 : 1,
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "0.4rem",
-                color: "#5b5f73",
+                color: isActive ? "#0a6e35" : "#5b5f73",
                 fontSize: "0.78rem",
-                fontWeight: 500,
+                fontWeight: isActive ? 600 : 500,
                 borderRadius: "9999px",
                 whiteSpace: "nowrap",
               }}
