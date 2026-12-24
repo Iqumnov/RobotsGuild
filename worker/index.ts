@@ -14,20 +14,32 @@ import {
   LlmError,
   normalizeProvider,
   normalizeThinkingLevel,
+  parseFallbackModels,
   resolveModel,
-  summarizeWithLlm,
+  summarizeWithFallback,
+  type LlmTarget,
 } from "./llm";
 import { MemoryRateLimiter } from "./rateLimit";
 
 export type WorkerEnv = Omit<
   Env,
-  "LLM_API_KEY" | "LLM_PROVIDER" | "LLM_MODEL" | "LLM_THINKING_LEVEL" | "RATE_LIMITER"
+  | "LLM_API_KEY"
+  | "LLM_PROVIDER"
+  | "LLM_MODEL"
+  | "LLM_FALLBACK_MODELS"
+  | "LLM_THINKING_LEVEL"
+  | "RATE_LIMITER"
 > & {
   LLM_PROVIDER?: string;
   LLM_MODEL?: string;
+  LLM_FALLBACK_MODELS?: string;
   LLM_THINKING_LEVEL?: string;
   LLM_API_KEY?: string;
   LLM_BASE_URL?: string;
+  LLM_FALLBACK_PROVIDER?: string;
+  LLM_FALLBACK_MODEL?: string;
+  LLM_FALLBACK_API_KEY?: string;
+  LLM_FALLBACK_BASE_URL?: string;
   RATE_LIMITER?: RateLimit;
 };
 
@@ -257,11 +269,47 @@ async function handleSummarize(
 
   const provider = normalizeProvider(env.LLM_PROVIDER);
   const model = resolveModel(provider, env.LLM_MODEL);
+  const fallbackModels = parseFallbackModels(model, env.LLM_FALLBACK_MODELS);
   const thinkingLevel =
     provider === "gemini" ? normalizeThinkingLevel(env.LLM_THINKING_LEVEL) : undefined;
   const apiKey = env.LLM_API_KEY?.trim();
 
-  if (!apiKey) {
+  const targets: LlmTarget[] = [];
+  if (apiKey) {
+    targets.push({
+      provider,
+      model,
+      apiKey,
+      baseUrl: env.LLM_BASE_URL,
+      thinkingLevel,
+    });
+    for (const fallbackModel of fallbackModels) {
+      targets.push({
+        provider,
+        model: fallbackModel,
+        apiKey,
+        baseUrl: env.LLM_BASE_URL,
+        thinkingLevel,
+      });
+    }
+  }
+
+  const secondaryApiKey = env.LLM_FALLBACK_API_KEY?.trim();
+  if (secondaryApiKey) {
+    const secondaryProvider = normalizeProvider(env.LLM_FALLBACK_PROVIDER ?? "openai");
+    targets.push({
+      provider: secondaryProvider,
+      model: resolveModel(secondaryProvider, env.LLM_FALLBACK_MODEL),
+      apiKey: secondaryApiKey,
+      baseUrl: env.LLM_FALLBACK_BASE_URL,
+      thinkingLevel:
+        secondaryProvider === "gemini"
+          ? normalizeThinkingLevel(env.LLM_THINKING_LEVEL)
+          : undefined,
+    });
+  }
+
+  if (targets.length === 0) {
     console.error(
       JSON.stringify({
         event: "summarize_missing_api_key",
@@ -280,16 +328,10 @@ async function handleSummarize(
   }
 
   try {
-    const { brief, durationMs, usage } = await summarizeWithLlm(
+    const result = await summarizeWithFallback(
       validated.data.transcript,
-      {
-        provider,
-        model,
-        apiKey,
-        baseUrl: env.LLM_BASE_URL,
-        thinkingLevel,
-        signal: request.signal,
-      },
+      targets,
+      request.signal,
       fetchImpl,
     );
 
@@ -297,23 +339,29 @@ async function handleSummarize(
       JSON.stringify({
         event: "summarize_ok",
         requestId,
-        provider,
-        model,
-        thinkingLevel,
-        durationMs,
+        provider: result.provider,
+        model: result.model,
+        usedFallback: result.usedFallback,
+        attemptedModels: result.attemptedModels,
+        thinkingLevel: result.provider === "gemini" ? thinkingLevel : undefined,
+        durationMs: result.durationMs,
         inputChars: validated.data.transcript.length,
-        taskCount: brief.tasks.length,
-        inputTokens: usage?.inputTokens,
-        outputTokens: usage?.outputTokens,
-        thoughtTokens: usage?.thoughtTokens,
+        taskCount: result.brief.tasks.length,
+        inputTokens: result.usage?.inputTokens,
+        outputTokens: result.usage?.outputTokens,
+        thoughtTokens: result.usage?.thoughtTokens,
       }),
     );
 
     return jsonResponse(
       {
         ok: true,
-        data: brief,
-        meta: { provider, model, durationMs },
+        data: result.brief,
+        meta: {
+          provider: result.provider,
+          model: result.model,
+          durationMs: result.durationMs,
+        },
       },
       200,
       requestId,
@@ -323,12 +371,16 @@ async function handleSummarize(
       const logPayload = JSON.stringify({
         event: err.status === 499 ? "summarize_client_aborted" : "summarize_llm_error",
         requestId,
-        provider,
-        model,
+        provider: err.provider ?? provider,
+        model: err.model ?? model,
+        attemptedModels: err.attemptedModels,
         thinkingLevel,
         code: err.code,
         status: err.status,
         upstreamStatus: err.upstreamStatus,
+        reason: err.reason,
+        causeName: err.causeName,
+        retryAfterSec: err.retryAfterSec,
         retryable: err.retryable,
       });
       if (err.status === 499) {
@@ -336,7 +388,18 @@ async function handleSummarize(
       } else {
         console.error(logPayload);
       }
-      return errorResponse(err.code, err.message, err.status, err.retryable, requestId);
+      const extraHeaders =
+        err.retryAfterSec !== undefined && (err.status === 429 || err.status === 503)
+          ? { "retry-after": String(err.retryAfterSec) }
+          : undefined;
+      return errorResponse(
+        err.code,
+        err.message,
+        err.status,
+        err.retryable,
+        requestId,
+        extraHeaders,
+      );
     }
 
     console.error(
@@ -376,11 +439,14 @@ export async function handleApiRequest(
 
     const provider = normalizeProvider(env.LLM_PROVIDER);
     const model = resolveModel(provider, env.LLM_MODEL);
+    const fallbackModels = parseFallbackModels(model, env.LLM_FALLBACK_MODELS);
     const body = {
       ok: true,
-      configured: Boolean(env.LLM_API_KEY?.trim()),
+      configured: Boolean(env.LLM_API_KEY?.trim() || env.LLM_FALLBACK_API_KEY?.trim()),
       provider,
       model,
+      ...(fallbackModels.length > 0 ? { fallbackModels } : {}),
+      ...(env.LLM_FALLBACK_API_KEY?.trim() ? { secondaryProviderConfigured: true } : {}),
       ...(provider === "gemini"
         ? { thinkingLevel: normalizeThinkingLevel(env.LLM_THINKING_LEVEL) }
         : {}),

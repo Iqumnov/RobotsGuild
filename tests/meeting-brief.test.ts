@@ -13,7 +13,13 @@ import {
   parseContentLengthHeader,
 } from "../worker/http";
 import { handleApiRequest, type WorkerEnv } from "../worker/index";
-import { MAX_UPSTREAM_RESPONSE_BYTES, summarizeWithLlm } from "../worker/llm";
+import {
+  MAX_UPSTREAM_RESPONSE_BYTES,
+  parseFallbackModels,
+  parseRetryAfterSeconds,
+  summarizeWithFallback,
+  summarizeWithLlm,
+} from "../worker/llm";
 import {
   MAX_REQUESTS_PER_WINDOW,
   MAX_TRACKED_KEYS,
@@ -684,5 +690,174 @@ describe("handleApiRequest", () => {
       ),
     ).rejects.toMatchObject({ code: "PROVIDER_TIMEOUT", status: 499 });
     expect(Date.now() - started).toBeLessThan(350);
+  });
+
+  it("parses and deduplicates fallback models and caps Retry-After seconds", () => {
+    expect(
+      parseFallbackModels(
+        "gemini-helium",
+        " gemini-helium , gemini-3.5-flash-lite, , gemini-3.1-flash-lite-preview, gemini-3.5-flash-lite, m3, m4, m5 ",
+      ),
+    ).toEqual(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview", "m3", "m4"]);
+
+    expect(parseRetryAfterSeconds("30")).toBe(30);
+    expect(parseRetryAfterSeconds("999")).toBe(120);
+    expect(parseRetryAfterSeconds("0")).toBeUndefined();
+    expect(parseRetryAfterSeconds("garbage")).toBeUndefined();
+  });
+
+  it("falls back to next Gemini model on 503 with Retry-After and reports actual model used", async () => {
+    const calledModels: string[] = [];
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const sent = JSON.parse(String(init?.body)) as { model: string };
+      calledModels.push(sent.model);
+      if (sent.model === "gemini-helium") {
+        return new Response("busy", { status: 503, headers: { "retry-after": "30" } });
+      }
+      return makeGeminiOkResponse({
+        summary: "Ответ получен от резервной модели.",
+        tasks: [],
+      });
+    };
+
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://meeting-brief.iqumnov.com",
+        },
+        body: JSON.stringify({ transcript: "Короткая встреча." }),
+      }),
+      makeMockEnv({
+        LLM_API_KEY: "gem-key",
+        LLM_FALLBACK_MODELS: "gemini-3.5-flash-lite,gemini-3.1-flash-lite-preview",
+      }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: true; meta: { model: string } };
+    expect(calledModels).toEqual(["gemini-helium", "gemini-3.5-flash-lite"]);
+    expect(body.meta.model).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("skips same-key models on 401 and falls back to secondary provider", async () => {
+    const calls: string[] = [];
+    const mockFetch: typeof fetch = async (url, init) => {
+      const urlStr = String(url);
+      if (urlStr.includes("generativelanguage")) {
+        const sent = JSON.parse(String(init?.body)) as { model: string };
+        calls.push(`gemini:${sent.model}`);
+        return new Response("unauthorized", { status: 401 });
+      }
+      calls.push("openai:gpt-4.1-mini");
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({ summary: "Через резервного провайдера.", tasks: [] }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://meeting-brief.iqumnov.com",
+        },
+        body: JSON.stringify({ transcript: "Тест второго провайдера." }),
+      }),
+      makeMockEnv({
+        LLM_API_KEY: "bad-gem-key",
+        LLM_FALLBACK_MODELS: "gemini-3.5-flash-lite",
+        LLM_FALLBACK_PROVIDER: "openai",
+        LLM_FALLBACK_MODEL: "gpt-4.1-mini",
+        LLM_FALLBACK_API_KEY: "good-openai-key",
+      }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(["gemini:gemini-helium", "openai:gpt-4.1-mini"]);
+    const body = (await res.json()) as { meta: { provider: string; model: string } };
+    expect(body.meta.provider).toBe("openai");
+    expect(body.meta.model).toBe("gpt-4.1-mini");
+  });
+
+  it("forwards HTTP 503 and Retry-After header when all fallback targets are overloaded", async () => {
+    const res = await handleApiRequest(
+      new Request("https://meeting-brief.iqumnov.com/api/summarize", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://meeting-brief.iqumnov.com",
+        },
+        body: JSON.stringify({ transcript: "Перегрузка." }),
+      }),
+      makeMockEnv({
+        LLM_API_KEY: "gem-key",
+        LLM_FALLBACK_MODELS: "gemini-3.5-flash-lite",
+      }),
+      async () => new Response("high demand", { status: 503, headers: { "retry-after": "30" } }),
+    );
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("30");
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("30 с");
+  });
+
+  it("retries once on transient network drop and records diagnostic reason on failure", async () => {
+    let calls = 0;
+    const { brief } = await summarizeWithLlm(
+      "Тест сетевого обрыва.",
+      { provider: "gemini", model: "gemini-helium", apiKey: "gem-key" },
+      async () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError("Network connection lost");
+        return makeGeminiOkResponse({ summary: "Восстановилось.", tasks: [] });
+      },
+    );
+    expect(calls).toBe(2);
+    expect(brief.summary).toBe("Восстановилось.");
+
+    await expect(
+      summarizeWithFallback(
+        "Тест причины ошибки.",
+        [{ provider: "gemini", model: "gemini-helium", apiKey: "gem-key" }],
+        undefined,
+        async () => new Response("not-json", { status: 200 }),
+      ),
+    ).rejects.toMatchObject({ reason: "invalid_json", causeName: "SyntaxError" });
+  });
+
+  it("does not fall back when response is blocked or client aborts", async () => {
+    let calls = 0;
+    await expect(
+      summarizeWithFallback(
+        "Тест отказа.",
+        [
+          { provider: "openai", model: "gpt-4.1-mini", apiKey: "sk-1" },
+          { provider: "openai", model: "gpt-4.1", apiKey: "sk-2" },
+        ],
+        undefined,
+        async () => {
+          calls += 1;
+          return new Response(
+            JSON.stringify({ choices: [{ finish_reason: "content_filter", message: {} }] }),
+            { status: 200 },
+          );
+        },
+      ),
+    ).rejects.toMatchObject({ reason: "blocked" });
+    expect(calls).toBe(1);
   });
 });

@@ -20,7 +20,7 @@ type ViewState =
     }
   | { status: "error"; message: string; retryable: boolean };
 
-const CLIENT_TIMEOUT_MS = 55_000;
+const CLIENT_TIMEOUT_MS = 60_000;
 
 function isValidSuccessPayload(payload: unknown): payload is SummarizeSuccessResponse {
   if (!payload || typeof payload !== "object") return false;
@@ -120,6 +120,9 @@ export function App() {
     const check = validateTranscriptClient(transcript);
     if (!check.ok) {
       setValidationError(check.message);
+      if (view.status === "success") {
+        setView({ status: "idle" });
+      }
       textareaRef.current?.focus();
       return;
     }

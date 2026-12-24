@@ -1,9 +1,17 @@
 # Local secrets for `wrangler dev` (never commit `.dev.vars`)
-# Supported providers: gemini | deepseek | openai | anthropic
-LLM_PROVIDER=gemini
-LLM_MODEL=gemini-helium
-LLM_THINKING_LEVEL=low
+# Keep LLM_PROVIDER / LLM_MODEL / LLM_FALLBACK_MODELS in wrangler.jsonc as the single source of truth;
+# uncomment below only when you want to override them locally.
 LLM_API_KEY=your_api_key_here
 
-# Optional custom base URL (must be https://, or localhost/127.0.0.1 for local proxies)
+# Optional overrides (supported providers: gemini | deepseek | openai | anthropic)
+# LLM_PROVIDER=gemini
+# LLM_MODEL=gemini-helium
+# LLM_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite-preview
+# LLM_THINKING_LEVEL=low
 # LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta
+
+# Optional secondary provider fallback (activated only if LLM_FALLBACK_API_KEY is set)
+# LLM_FALLBACK_PROVIDER=openai
+# LLM_FALLBACK_MODEL=gpt-4.1-mini
+# LLM_FALLBACK_API_KEY=your_secondary_api_key_here
+# LLM_FALLBACK_BASE_URL=https://api.openai.com/v1
