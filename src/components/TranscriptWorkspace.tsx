@@ -278,7 +278,7 @@ export function TranscriptWorkspace({
         />
       </div>
 
-      {/* Primary action row: centered emerald CTA + balanced clear button when text exists */}
+      {/* Primary action row: centered emerald CTA with AI-sparkle top-right corner + clear button */}
       <div
         style={{
           display: "grid",
@@ -286,56 +286,56 @@ export function TranscriptWorkspace({
           alignItems: "center",
           width: "100%",
           marginTop: "1.25rem",
-          gap: "0.5rem",
+          gap: "0.9rem",
         }}
       >
         <div aria-hidden="true" />
-        <button
-          id="btn-summarize"
-          type="button"
-          className="pq-scale-btn pq-font-brand"
-          onClick={onSubmit}
-          disabled={isLoading}
-          aria-busy={isLoading}
-          title="Разобрать (Ctrl/Cmd + Enter)"
-          style={{
-            background: isLoading
-              ? "rgba(15, 138, 68, 0.55)"
-              : "linear-gradient(135deg, #0f8a44 0%, #0a6e35 100%)",
-            color: "#FFFFFF",
-            border: "none",
-            height: "46px",
-            padding: "0 2.35rem",
-            cursor: isLoading ? "not-allowed" : "pointer",
-            borderRadius: "8px",
-            fontWeight: 600,
-            fontSize: "0.92rem",
-            letterSpacing: "0.02em",
-            textTransform: "uppercase",
-            whiteSpace: "nowrap",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "0.55rem",
-            boxShadow: isLoading ? "none" : "0 10px 24px -10px rgba(15, 138, 68, 0.5)",
-          }}
-        >
-          {isLoading && (
-            <svg
-              className="pq-spinner"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              aria-hidden="true"
-            >
-              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-            </svg>
-          )}
-          <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
-        </button>
+        <div className={`rg-spark-btn-wrap${isLoading ? " is-loading" : ""}`}>
+          <button
+            id="btn-summarize"
+            type="button"
+            className="rg-spark-btn pq-font-brand"
+            onClick={onSubmit}
+            disabled={isLoading}
+            aria-busy={isLoading}
+            title="Разобрать (Ctrl/Cmd + Enter)"
+          >
+            {isLoading && (
+              <svg
+                className="pq-spinner"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+              </svg>
+            )}
+            <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
+          </button>
+
+          <svg
+            className="rg-spark-star"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="rg-spark-grad" x1="15%" y1="10%" x2="85%" y2="90%">
+                <stop offset="0%" stopColor="#17a655" />
+                <stop offset="55%" stopColor="#0f8a44" />
+                <stop offset="100%" stopColor="#0a6e35" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M12 0.5C12 7.2 16.8 12 23.5 12C16.8 12 12 16.8 12 23.5C12 16.8 7.2 12 0.5 12C7.2 12 12 7.2 12 0.5Z"
+              fill={isLoading ? "rgba(15, 138, 68, 0.58)" : "url(#rg-spark-grad)"}
+            />
+          </svg>
+        </div>
 
         <div style={{ display: "flex", justifyContent: "flex-start" }}>
           {transcript.length > 0 && !isLoading && (

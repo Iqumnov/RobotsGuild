@@ -175,6 +175,121 @@ body::-webkit-scrollbar {
   border-color: rgba(15, 138, 68, 0.28);
 }
 
+/* Primary CTA with top-right corner sculpted into a 4-point AI sparkle */
+.rg-spark-btn-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transform-origin: center;
+  filter: drop-shadow(0 10px 20px rgba(15, 138, 68, 0.34));
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.rg-spark-btn-wrap:not(.is-loading):hover {
+  transform: scale(1.03);
+  filter: drop-shadow(0 12px 24px rgba(15, 138, 68, 0.42));
+}
+
+.rg-spark-btn-wrap:not(.is-loading):active {
+  transform: scale(0.96);
+  transition: transform 0.08s ease-out;
+}
+
+.rg-spark-btn-wrap.is-loading {
+  filter: none;
+}
+
+.rg-spark-btn-wrap:has(#btn-summarize:focus-visible) {
+  outline: 2px solid var(--rg-accent);
+  outline-offset: 4px;
+}
+
+.rg-spark-btn {
+  position: relative;
+  height: 46px;
+  padding: 0 2.45rem 0 2.25rem;
+  border: none;
+  border-radius: 8px 0 8px 8px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0f8a44 0%, #0a6e35 100%);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  outline: none;
+  transition: opacity 0.2s ease, background 0.2s ease;
+  /* Carve a smooth symmetric cradle at the top-right corner with 4px outer bleed to prevent DPR seam hairlines */
+  -webkit-mask-image:
+    linear-gradient(#000 0 0),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath fill='%23000' d='M9 4C12 4 12.2 5.8 13.4 8.8C15.5 13.8 18.2 16.5 23.2 18.6C26.2 19.8 28 20 28 23L32 23L32 0L9 0Z'/%3E%3C/svg%3E");
+  -webkit-mask-position: 0 0, right -4px top -4px;
+  -webkit-mask-size: 100% 100%, 32px 32px;
+  -webkit-mask-repeat: no-repeat, no-repeat;
+  -webkit-mask-composite: source-out;
+  mask-image:
+    linear-gradient(#000 0 0),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath fill='%23000' d='M9 4C12 4 12.2 5.8 13.4 8.8C15.5 13.8 18.2 16.5 23.2 18.6C26.2 19.8 28 20 28 23L32 23L32 0L9 0Z'/%3E%3C/svg%3E");
+  mask-position: 0 0, right -4px top -4px;
+  mask-size: 100% 100%, 32px 32px;
+  mask-repeat: no-repeat, no-repeat;
+  mask-composite: subtract;
+}
+
+.rg-spark-btn:focus-visible {
+  outline: none;
+}
+
+.rg-spark-btn:disabled {
+  background: rgba(15, 138, 68, 0.58);
+  cursor: not-allowed;
+}
+
+.rg-spark-star {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.24s ease;
+}
+
+.rg-spark-btn-wrap:not(.is-loading):hover .rg-spark-star {
+  transform: scale(1.1) rotate(8deg);
+}
+
+.rg-spark-btn-wrap:not(.is-loading):active .rg-spark-star {
+  transform: scale(0.95) rotate(0deg);
+}
+
+@keyframes rg-spark-pulse {
+  0%,
+  100% {
+    transform: scale(0.88) rotate(0deg);
+    opacity: 0.58;
+  }
+  50% {
+    transform: scale(1.08) rotate(22deg);
+    opacity: 0.95;
+  }
+}
+
+.rg-spark-btn-wrap.is-loading .rg-spark-star {
+  animation: rg-spark-pulse 1.6s ease-in-out infinite;
+}
+
 #btn-logo-toggle:hover {
   filter: drop-shadow(0 0 12px rgba(15, 138, 68, 0.22));
 }
@@ -218,11 +333,16 @@ body::-webkit-scrollbar {
 
 @media (prefers-reduced-motion: reduce) {
   .pq-fade-up,
-  .pq-spinner {
+  .pq-spinner,
+  .rg-spark-btn-wrap.is-loading .rg-spark-star {
     animation: none;
   }
   .pq-scale-btn:not(:disabled):hover,
-  .pq-scale-btn:not(:disabled):active {
+  .pq-scale-btn:not(:disabled):active,
+  .rg-spark-btn-wrap:not(.is-loading):hover,
+  .rg-spark-btn-wrap:not(.is-loading):active,
+  .rg-spark-btn-wrap:not(.is-loading):hover .rg-spark-star,
+  .rg-spark-btn-wrap:not(.is-loading):active .rg-spark-star {
     transform: none;
   }
 }
