@@ -16,40 +16,6 @@ export interface Stamp3DController {
 const CANVAS_W = 320;
 const CANVAS_H = 148;
 
-function makeRoundedRectShape(width: number, height: number, radius: number): THREE.Shape {
-  const hw = width / 2;
-  const hh = height / 2;
-  const r = Math.min(radius, hw, hh);
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw + r, -hh);
-  shape.lineTo(hw - r, -hh);
-  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
-  shape.lineTo(hw, hh - r);
-  shape.quadraticCurveTo(hw, hh, hw - r, hh);
-  shape.lineTo(-hw + r, hh);
-  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
-  shape.lineTo(-hw, -hh + r);
-  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-  return shape;
-}
-
-function makeRoundedRectPath(width: number, height: number, radius: number): THREE.Path {
-  const hw = width / 2;
-  const hh = height / 2;
-  const r = Math.min(radius, hw, hh);
-  const path = new THREE.Path();
-  path.moveTo(-hw + r, -hh);
-  path.lineTo(hw - r, -hh);
-  path.quadraticCurveTo(hw, -hh, hw, -hh + r);
-  path.lineTo(hw, hh - r);
-  path.quadraticCurveTo(hw, hh, hw - r, hh);
-  path.lineTo(-hw + r, hh);
-  path.quadraticCurveTo(-hw, hh, -hw, hh - r);
-  path.lineTo(-hw, -hh + r);
-  path.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-  return path;
-}
-
 function createSeededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -58,60 +24,43 @@ function createSeededRandom(seed: number): () => number {
   };
 }
 
-function createBrushedAluminumTextures(): {
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const size = 512;
-  const roughCanvas = document.createElement("canvas");
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext("2d")!;
+/**
+ * Rich multi-stop emerald enamel albedo texture so vertical sides and top shoulders
+ * carry deep jewel-toned optical depth without washing out under studio lights.
+ */
+function createEmeraldEnamelMap(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
 
-  const bumpCanvas = document.createElement("canvas");
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const bCtx = bumpCanvas.getContext("2d")!;
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#128a44");
+  grad.addColorStop(0.38, "#0b7539");
+  grad.addColorStop(0.78, "#06592a");
+  grad.addColorStop(1, "#04401e");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
 
-  rCtx.fillStyle = "rgb(88,88,88)";
-  rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = "rgb(128,128,128)";
-  bCtx.fillRect(0, 0, size, size);
+  // Subtle deep emerald inner richness (no milky wash!)
+  const core = ctx.createRadialGradient(w * 0.5, h * 0.48, 12, w * 0.5, h * 0.48, w * 0.52);
+  core.addColorStop(0, "rgba(38, 196, 102, 0.14)");
+  core.addColorStop(0.65, "rgba(12, 128, 62, 0.04)");
+  core.addColorStop(1, "rgba(4, 52, 24, 0)");
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, w, h);
 
-  const rand = createSeededRandom(4242);
-  // Crisp horizontal CNC brushing bands
-  for (let y = 0; y < size; y += 1) {
-    const shade = 56 + Math.floor(rand() * 64); // roughness ~0.22..0.47
-    const bump = 96 + Math.floor(rand() * 64);
-    rCtx.fillStyle = `rgba(${shade},${shade},${shade},0.72)`;
-    rCtx.fillRect(0, y, size, 1);
-    bCtx.fillStyle = `rgba(${bump},${bump},${bump},0.72)`;
-    bCtx.fillRect(0, y, size, 1);
-  }
-  // Fine elongated machining streaks
-  for (let i = 0; i < 950; i += 1) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const len = 45 + rand() * 190;
-    const bright = rand() > 0.5 ? 128 : 42;
-    rCtx.fillStyle = `rgba(${bright},${bright},${bright},0.34)`;
-    rCtx.fillRect(x, y, len, 1);
-    const bb = bright > 80 ? 185 : 70;
-    bCtx.fillStyle = `rgba(${bb},${bb},${bb},0.32)`;
-    bCtx.fillRect(x, y, len, 1);
-  }
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(2, 1);
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(2, 1);
-
-  return { roughnessMap, bumpMap };
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
+/**
+ * Fine isotropic satin-ceramic / anodized-resin micro-grain so specular light
+ * rolls organically across the sculpted shoulders instead of looking like CG plastic.
+ */
 function createMicroGrainTextures(): {
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -129,12 +78,12 @@ function createMicroGrainTextures(): {
   const bCtx = bCanvas.getContext("2d")!;
   const bImg = bCtx.createImageData(size, size);
 
-  const rand = createSeededRandom(1337);
+  const rand = createSeededRandom(2026);
   for (let i = 0; i < size * size; i += 1) {
     const n = rand();
-    // Calibrated silky satin-ceramic roughness (~0.28..0.44) so specular never blows out to white
-    const rv = 72 + Math.floor(n * 42);
-    const bv = 102 + Math.floor(n * 52);
+    // Calibrated silky satin finish (~0.30..0.46 roughness) — deep jewel face, crisp rim gleams
+    const rv = 78 + Math.floor(n * 40);
+    const bv = 104 + Math.floor(n * 48);
     const idx = i * 4;
     rImg.data[idx] = rv;
     rImg.data[idx + 1] = rv;
@@ -151,16 +100,20 @@ function createMicroGrainTextures(): {
 
   const roughnessMap = new THREE.CanvasTexture(rCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(3, 1.2);
+  roughnessMap.repeat.set(3, 1.4);
 
   const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(3, 1.2);
+  bumpMap.repeat.set(3, 1.4);
 
   return { roughnessMap, bumpMap };
 }
 
-function createFloorShadowTexture(): THREE.CanvasTexture {
+/**
+ * Colored translucent caustic shadow strictly bounded inside the canvas margins
+ * (zero horizontal edge clipping!).
+ */
+function createCausticShadowTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 256;
   const canvas = document.createElement("canvas");
@@ -170,41 +123,61 @@ function createFloorShadowTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, w, h);
 
-  // Elliptical emerald bounce glow strictly bounded inside canvas margins (zero edge clipping!)
+  // Soft wide emerald caustic pool cast by translucent tinted acrylic/glass
   ctx.save();
-  ctx.translate(w / 2, h * 0.56);
-  ctx.scale(1, 0.44);
-  const bounce = ctx.createRadialGradient(0, 0, 18, 0, 0, 198);
-  bounce.addColorStop(0, "rgba(15, 138, 68, 0.24)");
-  bounce.addColorStop(0.55, "rgba(15, 138, 68, 0.09)");
-  bounce.addColorStop(1, "rgba(15, 138, 68, 0)");
-  ctx.fillStyle = bounce;
+  ctx.translate(w / 2, h * 0.54);
+  ctx.scale(1, 0.43);
+  const caustic = ctx.createRadialGradient(0, 0, 20, 0, 0, 196);
+  caustic.addColorStop(0, "rgba(22, 178, 86, 0.34)");
+  caustic.addColorStop(0.42, "rgba(15, 138, 68, 0.16)");
+  caustic.addColorStop(0.75, "rgba(15, 138, 68, 0.05)");
+  caustic.addColorStop(1, "rgba(15, 138, 68, 0)");
+  ctx.fillStyle = caustic;
   ctx.beginPath();
-  ctx.arc(0, 0, 198, 0, Math.PI * 2);
+  ctx.arc(0, 0, 196, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Mid soft directional shadow under aluminum chassis (stays well inside bounds)
+  // Mid soft forest-green tinted drop shadow (no muddy pure black!)
   ctx.save();
   ctx.filter = "blur(14px)";
-  ctx.fillStyle = "rgba(19, 22, 40, 0.26)";
+  ctx.fillStyle = "rgba(4, 52, 24, 0.28)";
   ctx.beginPath();
-  ctx.roundRect(w * 0.16, h * 0.34, w * 0.68, h * 0.34, 30);
+  ctx.roundRect(w * 0.16, h * 0.33, w * 0.68, h * 0.35, 34);
   ctx.fill();
   ctx.restore();
 
-  // Tight contact occlusion directly under the housing footprint
+  // Tight physical contact occlusion directly underneath the tapered base skirt
   ctx.save();
-  ctx.filter = "blur(5px)";
-  ctx.fillStyle = "rgba(10, 14, 26, 0.42)";
+  ctx.filter = "blur(4.5px)";
+  ctx.fillStyle = "rgba(3, 36, 17, 0.42)";
   ctx.beginPath();
-  ctx.roundRect(w * 0.18, h * 0.33, w * 0.64, h * 0.32, 24);
+  ctx.roundRect(w * 0.19, h * 0.34, w * 0.62, h * 0.3, 28);
   ctx.fill();
   ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+/**
+ * Gives the keycap a real hardware draft angle: wider grounded base, gracefully
+ * tapered shoulders toward the top face, like a sculptural SA/Braun desk switch.
+ */
+function taperKeycapGeometry(geometry: THREE.BufferGeometry, halfDepth: number): void {
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i += 1) {
+    const z = pos.getZ(i);
+    // t = 0 at top face (+halfDepth), t = 1 at bottom base (-halfDepth)
+    const t = Math.max(0, Math.min(1, (halfDepth - z) / (halfDepth * 2)));
+    const flareX = 1 + t * 0.042;
+    const flareY = 1 + t * 0.068;
+    pos.setX(i, pos.getX(i) * flareX);
+    pos.setY(i, pos.getY(i) * flareY);
+  }
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
 }
 
 function renderLegendToCanvas(
@@ -218,7 +191,7 @@ function renderLegendToCanvas(
   ctx.clearRect(0, 0, w, h);
 
   const upper = label.toUpperCase();
-  ctx.font = '600 90px "Poppins", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '600 92px "Poppins", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -241,14 +214,14 @@ function renderLegendToCanvas(
     ctx.save();
     ctx.translate(sx, cy - 2);
     ctx.rotate(spinnerAngle);
-    ctx.strokeStyle = "rgba(3, 36, 18, 0.55)";
+    ctx.strokeStyle = "rgba(3, 38, 18, 0.55)";
     ctx.lineWidth = 11;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.arc(0, 3, spinnerRadius, 0, Math.PI * 1.45);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(248, 255, 251, 0.98)";
+    ctx.strokeStyle = "rgba(250, 255, 252, 0.99)";
     ctx.lineWidth = 10;
     ctx.beginPath();
     ctx.arc(0, 0, spinnerRadius, 0, Math.PI * 1.45);
@@ -263,16 +236,50 @@ function renderLegendToCanvas(
     const cw = widths[i]!;
     const cx = cursorX + cw / 2;
 
-    // Crisp recessed laser-etched dark bottom shadow
-    ctx.fillStyle = "rgba(3, 36, 17, 0.65)";
+    // Subtle recessed engraved dark shadow
+    ctx.fillStyle = "rgba(2, 34, 15, 0.68)";
     ctx.fillText(ch, cx, cy + 5);
 
-    // Double-shot matte-white legend
-    ctx.fillStyle = "rgba(250, 255, 252, 0.99)";
+    // Crisp double-shot white-ivory legend
+    ctx.fillStyle = "rgba(251, 255, 253, 0.99)";
     ctx.fillText(ch, cx, cy);
 
     cursorX += cw + letterSpacingPx;
   }
+}
+
+function makeRoundedRimShape(w: number, h: number, r: number): THREE.Shape {
+  const hw = w / 2;
+  const hh = h / 2;
+  const cr = Math.min(r, hw, hh);
+  const s = new THREE.Shape();
+  s.moveTo(-hw + cr, -hh);
+  s.lineTo(hw - cr, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + cr);
+  s.lineTo(hw, hh - cr);
+  s.quadraticCurveTo(hw, hh, hw - cr, hh);
+  s.lineTo(-hw + cr, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - cr);
+  s.lineTo(-hw, -hh + cr);
+  s.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+  return s;
+}
+
+function makeRoundedRimPath(w: number, h: number, r: number): THREE.Path {
+  const hw = w / 2;
+  const hh = h / 2;
+  const cr = Math.min(r, hw, hh);
+  const p = new THREE.Path();
+  p.moveTo(-hw + cr, -hh);
+  p.lineTo(hw - cr, -hh);
+  p.quadraticCurveTo(hw, -hh, hw, -hh + cr);
+  p.lineTo(hw, hh - cr);
+  p.quadraticCurveTo(hw, hh, hw - cr, hh);
+  p.lineTo(-hw + cr, hh);
+  p.quadraticCurveTo(-hw, hh, -hw, hh - cr);
+  p.lineTo(-hw, -hh + cr);
+  p.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+  return p;
 }
 
 export function mountStampButton3D(
@@ -297,48 +304,48 @@ export function mountStampButton3D(
   renderer.setPixelRatio(dpr);
   renderer.setSize(CANVAS_W, CANVAS_H, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 0.96;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
 
   const scene = new THREE.Scene();
-  // Grounded three-quarter studio product-photography angle (no steep upward glare!)
+  // Grounded close-up hero angle revealing the tapered emerald front wall & beveled shoulders
   const camera = new THREE.PerspectiveCamera(25, CANVAS_W / CANVAS_H, 0.1, 30);
-  const baseCamPos = new THREE.Vector3(0, -1.02, 5.95);
+  const baseCamPos = new THREE.Vector3(0, -1.16, 5.5);
   camera.position.copy(baseCamPos);
-  camera.lookAt(0, -0.02, -0.04);
+  camera.lookAt(0, -0.02, -0.02);
 
-  // Calibrated procedural studio softbox reflections (kept moderate so colors stay rich & saturated!)
+  // Calibrated softbox studio reflections (grazing highlights on rounded bevels, zero center washout)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const roomEnv = new RoomEnvironment();
-  const envTarget = pmrem.fromScene(roomEnv, 0.055);
+  const envTarget = pmrem.fromScene(roomEnv, 0.06);
   scene.environment = envTarget.texture;
-  scene.environmentIntensity = 0.58;
+  scene.environmentIntensity = 0.26;
   roomEnv.dispose();
 
-  // Studio 3-point lighting rig (raking key + cool rim + subtle emerald cavity LED)
-  const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.55);
-  keyLight.position.set(5.2, 4.8, 3.4);
+  // Raking studio 3-point lighting + bottom emerald caustic glow
+  const keyLight = new THREE.DirectionalLight(0xfffef8, 1.48);
+  keyLight.position.set(5.2, 4.8, 3.3);
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0xeef6f2, 0.36);
-  fillLight.position.set(-4.2, -0.6, 3.2);
+  const fillLight = new THREE.DirectionalLight(0xdff8ea, 0.34);
+  fillLight.position.set(-4.4, -0.4, 3.0);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0xcfe4ff, 0.62);
-  rimLight.position.set(-1.8, 3.9, -3.6);
+  const rimLight = new THREE.DirectionalLight(0xbfffe0, 0.78);
+  rimLight.position.set(-1.5, 4.2, -3.4);
   scene.add(rimLight);
 
-  const cavityBounceLight = new THREE.PointLight(0x2ff58a, 0.2, 3.6, 2);
-  cavityBounceLight.position.set(0, 0, -0.04);
-  scene.add(cavityBounceLight);
+  const causticLight = new THREE.PointLight(0x2ff58a, 0.35, 3.4, 2);
+  causticLight.position.set(0, -0.15, -0.22);
+  scene.add(causticLight);
 
-  // Procedural PBR textures
-  const alumTex = createBrushedAluminumTextures();
+  // Procedural PBR maps
+  const enamelMap = createEmeraldEnamelMap();
   const grainTex = createMicroGrainTextures();
-  const floorShadowTex = createFloorShadowTexture();
+  const shadowTex = createCausticShadowTexture();
 
-  // High-DPI legend canvas texture
+  // High-DPI laser-etched legend
   const legendCanvas = document.createElement("canvas");
   legendCanvas.width = 1024;
   legendCanvas.height = 256;
@@ -348,117 +355,63 @@ export function mountStampButton3D(
   legendTex.colorSpace = THREE.SRGBColorSpace;
   legendTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  // Root hardware assembly
   const root = new THREE.Group();
   scene.add(root);
 
-  // 1. Contact occlusion + bounded elliptical emerald bounce plane underneath plinth
-  const shadowGeo = new THREE.PlaneGeometry(4.9, 2.45);
+  // 1. Colored translucent emerald caustic shadow resting directly on the white page (NO outer frame!)
+  const shadowGeo = new THREE.PlaneGeometry(5.1, 2.55);
   const shadowMat = new THREE.MeshBasicMaterial({
-    map: floorShadowTex,
+    map: shadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.95,
+    opacity: 0.94,
   });
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-  shadowMesh.position.set(0, -0.08, -0.28);
+  shadowMesh.position.set(0, -0.14, -0.34);
   root.add(shadowMesh);
 
-  // 2. Outer CNC machined anodized aluminum bezel (cooler silver titanium pops cleanly off #FFFFFF!)
-  const chassisShape = makeRoundedRectShape(3.68, 1.18, 0.28);
-  const cavityHole = makeRoundedRectPath(3.3, 0.82, 0.17);
-  chassisShape.holes.push(cavityHole);
-
-  const bezelGeo = new THREE.ExtrudeGeometry(chassisShape, {
-    depth: 0.28,
-    bevelEnabled: true,
-    bevelThickness: 0.055,
-    bevelSize: 0.055,
-    bevelSegments: 8,
-    curveSegments: 24,
-  });
-  bezelGeo.center();
-
-  const bezelMat = new THREE.MeshPhysicalMaterial({
-    color: 0xbac3d0,
-    metalness: 0.88,
-    roughness: 1,
-    roughnessMap: alumTex.roughnessMap,
-    bumpMap: alumTex.bumpMap,
-    bumpScale: 0.016,
-    clearcoat: 0.2,
-    clearcoatRoughness: 0.28,
-    envMapIntensity: 0.95,
-  });
-  const bezelMesh = new THREE.Mesh(bezelGeo, bezelMat);
-  bezelMesh.position.set(0, 0, -0.06);
-  root.add(bezelMesh);
-
-  // 3. Dark anodized milled floor liner inside cavity
-  const floorGeo = new RoundedBoxGeometry(3.36, 0.88, 0.06, 4, 0.03);
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0x050c08,
-    metalness: 0.35,
-    roughness: 0.65,
-  });
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-  floorMesh.position.set(0, 0, -0.21);
-  root.add(floorMesh);
-
-  // 4. Recessed perimeter LED seam light ring (subtle at rest, flares on press, breathes while loading)
-  const ringShape = makeRoundedRectShape(3.32, 0.84, 0.18);
-  const ringHole = makeRoundedRectPath(3.16, 0.68, 0.13);
-  ringShape.holes.push(ringHole);
-  const ringGeo = new THREE.ShapeGeometry(ringShape, 20);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0x3ef593,
+  // 2. Thin soft caustic glow tucked seamlessly beneath the monolith (zero visible edge step!)
+  const rimShape = makeRoundedRimShape(3.38, 0.86, 0.22);
+  const rimHole = makeRoundedRimPath(3.0, 0.56, 0.14);
+  rimShape.holes.push(rimHole);
+  const rimGeo = new THREE.ShapeGeometry(rimShape, 24);
+  const rimMat = new THREE.MeshBasicMaterial({
+    color: 0x34f088,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.14,
   });
-  const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-  ringMesh.position.set(0, 0, -0.08);
-  root.add(ringMesh);
+  const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+  rimMesh.position.set(0, -0.02, -0.25);
+  root.add(rimMesh);
 
-  // 5. Keycap assembly (moves along Z on spring-damper physics)
+  // 3. Seamless unibody sculpted emerald monolith (ZERO stepped foot tray, ZERO white bezel!)
   const keycapGroup = new THREE.Group();
   root.add(keycapGroup);
 
-  const CAP_DEPTH = 0.46;
-  const capGeo = new RoundedBoxGeometry(3.16, 0.7, CAP_DEPTH, 12, 0.115);
+  const CAP_DEPTH = 0.52;
+  const capGeo = new RoundedBoxGeometry(3.26, 0.78, CAP_DEPTH, 16, 0.16);
+  taperKeycapGeometry(capGeo, CAP_DEPTH / 2);
 
   const capMat = new THREE.MeshPhysicalMaterial({
-    color: 0x077838,
+    map: enamelMap,
+    color: 0xffffff,
     metalness: 0.05,
     roughness: 1,
     roughnessMap: grainTex.roughnessMap,
     bumpMap: grainTex.bumpMap,
-    bumpScale: 0.007,
-    clearcoat: 0.26,
-    clearcoatRoughness: 0.24,
-    reflectivity: 0.55,
-    sheen: 0.06,
-    sheenRoughness: 0.72,
-    sheenColor: new THREE.Color(0x2cd877),
-    emissive: new THREE.Color(0x043519),
+    bumpScale: 0.0045,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.34,
+    reflectivity: 0.48,
+    sheen: 0.0,
+    emissive: new THREE.Color(0x04381a),
     emissiveIntensity: 0.16,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.22,
   });
   const capMesh = new THREE.Mesh(capGeo, capMat);
   keycapGroup.add(capMesh);
 
-  // Darker machined collar skirt anchored inside the cavity for crisp edge shadow
-  const collarGeo = new RoundedBoxGeometry(3.2, 0.74, 0.1, 4, 0.04);
-  const collarMat = new THREE.MeshStandardMaterial({
-    color: 0x043a1c,
-    metalness: 0.14,
-    roughness: 0.46,
-  });
-  const collarMesh = new THREE.Mesh(collarGeo, collarMat);
-  collarMesh.position.set(0, 0, -0.2);
-  keycapGroup.add(collarMesh);
-
-  // 6. Flat crisp laser-etched legend plane sitting flush in front of cap face (+0.003 clearance!)
-  // Using un-clearcoated MeshStandardMaterial so white letters stay razor-sharp & never wash out.
+  // 4. Razor-sharp double-shot white-ivory legend sitting flush above flat top face
   const legendGeo = new THREE.PlaneGeometry(2.74, 0.64);
   const legendMat = new THREE.MeshBasicMaterial({
     map: legendTex,
@@ -482,7 +435,7 @@ export function mountStampButton3D(
   let tiltYVel = 0;
   let camX = 0;
   let camY = 0;
-  let glow = 0.16;
+  let glow = 0.18;
   let glowTargetPulse = 0;
 
   let isHovered = false;
@@ -496,7 +449,7 @@ export function mountStampButton3D(
   let rafId = 0;
   let lastTime = performance.now();
 
-  const REST_Z = 0.065;
+  const REST_Z = 0.04;
 
   function stepSpring(val: number, vel: number, target: number, k: number, c: number, dt: number) {
     const force = -k * (val - target) - c * vel;
@@ -512,30 +465,31 @@ export function mountStampButton3D(
     const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
+    // Real physical travel straight down into the desk shadow on stamp press
     const travelTarget = isPressed
-      ? -0.22
+      ? -0.2
       : isLoading
-        ? -0.145
+        ? -0.13
         : isHovered && !isDisabled
-          ? 0.032
+          ? 0.045
           : 0;
 
-    const tiltXTarget = isHovered && !isPressed && !isDisabled ? -pointerNy * 0.13 : 0;
-    const tiltYTarget = isHovered && !isPressed && !isDisabled ? pointerNx * 0.15 : 0;
+    const tiltXTarget = isHovered && !isPressed && !isDisabled ? -pointerNy * 0.16 : 0;
+    const tiltYTarget = isHovered && !isPressed && !isDisabled ? pointerNx * 0.18 : 0;
 
-    [travel, travelVel] = stepSpring(travel, travelVel, travelTarget, 460, 26, dt);
-    [tiltX, tiltXVel] = stepSpring(tiltX, tiltXVel, tiltXTarget, 220, 22, dt);
-    [tiltY, tiltYVel] = stepSpring(tiltY, tiltYVel, tiltYTarget, 220, 22, dt);
+    [travel, travelVel] = stepSpring(travel, travelVel, travelTarget, 450, 25, dt);
+    [tiltX, tiltXVel] = stepSpring(tiltX, tiltXVel, tiltXTarget, 210, 21, dt);
+    [tiltY, tiltYVel] = stepSpring(tiltY, tiltYVel, tiltYTarget, 210, 21, dt);
 
-    const targetCamX = isHovered ? pointerNx * 0.24 : 0;
-    const targetCamY = isHovered ? -pointerNy * 0.11 : 0;
+    const targetCamX = isHovered ? pointerNx * 0.28 : 0;
+    const targetCamY = isHovered ? -pointerNy * 0.14 : 0;
     camX += (targetCamX - camX) * Math.min(1, dt * 8);
     camY += (targetCamY - camY) * Math.min(1, dt * 8);
 
-    glowTargetPulse = Math.max(0, glowTargetPulse - dt * 2.2);
-    const loadingBreath = isLoading ? 0.52 + Math.sin(now * 0.0055) * 0.28 : 0;
+    glowTargetPulse = Math.max(0, glowTargetPulse - dt * 2.1);
+    const loadingBreath = isLoading ? 0.54 + Math.sin(now * 0.0055) * 0.3 : 0;
     const targetGlow = Math.max(
-      isPressed ? 0.92 : isHovered && !isDisabled ? 0.34 : 0.16,
+      isPressed ? 0.92 : isHovered && !isDisabled ? 0.36 : 0.18,
       loadingBreath,
       glowTargetPulse,
     );
@@ -545,16 +499,21 @@ export function mountStampButton3D(
     keycapGroup.rotation.x = tiltX;
     keycapGroup.rotation.y = tiltY;
 
-    root.rotation.x = tiltX * 0.2;
-    root.rotation.y = tiltY * 0.2;
+    // Dynamic contact shadow tightens & blooms outward with emerald caustic light on press!
+    const pressRatio = Math.max(0, Math.min(1, -travel / 0.2));
+    const liftRatio = Math.max(0, Math.min(1, travel / 0.045));
+    const shadowScale = 1 + pressRatio * 0.045 + liftRatio * 0.03;
+    shadowMesh.scale.set(shadowScale, shadowScale, 1);
+    shadowMesh.position.y = -0.14 + pressRatio * 0.055;
+    shadowMat.opacity = 0.94 - liftRatio * 0.1 + pressRatio * 0.06;
+
+    rimMat.opacity = glow;
+    rimMesh.scale.set(1 + pressRatio * 0.03, 1 + pressRatio * 0.04, 1);
+    causticLight.intensity = 0.3 + glow * 2.6;
+    capMat.emissiveIntensity = 0.14 + glow * 0.28;
 
     camera.position.set(baseCamPos.x + camX, baseCamPos.y + camY, baseCamPos.z);
-    camera.lookAt(0, -0.02, -0.04);
-
-    ringMat.opacity = glow;
-    cavityBounceLight.intensity = 0.2 + glow * 2.1;
-    capMat.emissiveIntensity = 0.12 + glow * 0.24;
-    shadowMat.opacity = 0.95 - Math.min(0.18, Math.max(0, -travel) * 0.55);
+    camera.lookAt(0, -0.02, -0.02);
 
     if (isLoading) {
       spinnerAngle += dt * 5.8;
@@ -661,23 +620,16 @@ export function mountStampButton3D(
       canvas.removeEventListener("webglcontextlost", handleContextLost);
       shadowGeo.dispose();
       shadowMat.dispose();
-      bezelGeo.dispose();
-      bezelMat.dispose();
-      floorGeo.dispose();
-      floorMat.dispose();
-      ringGeo.dispose();
-      ringMat.dispose();
+      rimGeo.dispose();
+      rimMat.dispose();
       capGeo.dispose();
       capMat.dispose();
-      collarGeo.dispose();
-      collarMat.dispose();
       legendGeo.dispose();
       legendMat.dispose();
-      alumTex.roughnessMap.dispose();
-      alumTex.bumpMap.dispose();
+      enamelMap.dispose();
       grainTex.roughnessMap.dispose();
       grainTex.bumpMap.dispose();
-      floorShadowTex.dispose();
+      shadowTex.dispose();
       legendTex.dispose();
       envTarget.dispose();
       pmrem.dispose();
