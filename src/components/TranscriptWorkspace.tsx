@@ -8,7 +8,6 @@ import {
 } from "react";
 import { SAMPLE_TRANSCRIPTS, type SampleTranscriptId } from "@shared/samples";
 import { MAX_TRANSCRIPT_CHARS } from "@shared/schema";
-import { StampButton } from "./StampButton";
 
 interface TranscriptWorkspaceProps {
   transcript: string;
@@ -273,13 +272,35 @@ export function TranscriptWorkspace({
         }}
       >
         <div aria-hidden="true" />
-        <StampButton
+        <button
           id="btn-summarize"
-          label={isLoading ? "Разбираю..." : "Разобрать"}
+          type="button"
+          className="pq-scale-btn pq-font-brand"
           onClick={onSubmit}
           disabled={isLoading}
-          isLoading={isLoading}
+          aria-busy={isLoading}
           title="Разобрать (Ctrl/Cmd + Enter)"
+          style={{
+            background: isLoading
+              ? "rgba(15, 138, 68, 0.55)"
+              : "linear-gradient(135deg, #0f8a44 0%, #0a6e35 100%)",
+            color: "#FFFFFF",
+            border: "none",
+            height: "46px",
+            padding: "0 2.35rem",
+            cursor: isLoading ? "not-allowed" : "pointer",
+            borderRadius: "8px",
+            fontWeight: 600,
+            fontSize: "0.92rem",
+            letterSpacing: "0.02em",
+            textTransform: "uppercase",
+            whiteSpace: "nowrap",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "0.55rem",
+            boxShadow: isLoading ? "none" : "0 10px 24px -10px rgba(15, 138, 68, 0.5)",
+          }}
         >
           {isLoading && (
             <svg
@@ -296,7 +317,7 @@ export function TranscriptWorkspace({
             </svg>
           )}
           <span>{isLoading ? "Разбираю..." : "Разобрать"}</span>
-        </StampButton>
+        </button>
 
         <div style={{ display: "flex", justifyContent: "flex-start" }}>
           {transcript.length > 0 && !isLoading && (
@@ -337,7 +358,7 @@ export function TranscriptWorkspace({
           justifyContent: "center",
           flexWrap: "wrap",
           gap: "0.45rem",
-          marginTop: "1.15rem",
+          marginTop: "0.95rem",
           width: "100%",
         }}
       >
